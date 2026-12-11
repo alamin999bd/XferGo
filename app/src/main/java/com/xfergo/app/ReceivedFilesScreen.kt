@@ -32,11 +32,6 @@ import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
 
-private val ReceivedNavy = Color(0xFF071426)
-private val ReceivedPanel = Color(0xFF10243B)
-private val ReceivedCyan = Color(0xFF35D6E8)
-private val ReceivedMuted = Color(0xFF9DB3C9)
-
 @Composable
 fun ReceivedFilesScreen(context: Context, onBack: () -> Unit) {
     val directory = remember(context) { File(context.getExternalFilesDir(null), "Received").apply { mkdirs() } }
@@ -89,41 +84,41 @@ fun ReceivedFilesScreen(context: Context, onBack: () -> Unit) {
         )
     }
 
-    Surface(Modifier.fillMaxSize(), color = ReceivedNavy) {
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back", tint = Color.White) }
-                Text("Received files", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back", tint = MaterialTheme.colorScheme.onSurface) }
+                Text("Received files", color = MaterialTheme.colorScheme.onSurface, fontSize = 24.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.weight(1f))
-                TextButton(onClick = { refresh() }) { Text("Refresh", color = ReceivedCyan) }
+                TextButton(onClick = { refresh() }) { Text("Refresh", color = MaterialTheme.colorScheme.primary) }
             }
-            Text("${files.size} file(s) stored on this device", color = ReceivedMuted, fontSize = 13.sp)
-            Card(colors = CardDefaults.cardColors(containerColor = ReceivedPanel), shape = RoundedCornerShape(14.dp)) {
+            Text("${files.size} file(s) stored on this device", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(14.dp)) {
                 Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("STORAGE INFO", color = ReceivedCyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                    Text("XferGo received files: ${receivedFormatSize(receivedBytes)}", color = Color.White, fontSize = 13.sp)
-                    Text("Device space available: ${receivedFormatSize(availableBytes)}", color = ReceivedMuted, fontSize = 12.sp)
+                    Text("STORAGE INFO", color = MaterialTheme.colorScheme.primary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Text("XferGo received files: ${receivedFormatSize(receivedBytes)}", color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
+                    Text("Device space available: ${receivedFormatSize(availableBytes)}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                 }
             }
             if (files.isEmpty()) {
-                Card(colors = CardDefaults.cardColors(containerColor = ReceivedPanel), shape = RoundedCornerShape(18.dp)) {
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(18.dp)) {
                     Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Default.InsertDriveFile, null, tint = ReceivedCyan, modifier = Modifier.size(36.dp))
-                        Text("No received files yet", color = Color.White, fontWeight = FontWeight.SemiBold)
-                        Text("Files you receive with XferGo will appear here.", color = ReceivedMuted)
+                        Icon(Icons.Default.InsertDriveFile, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(36.dp))
+                        Text("No received files yet", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+                        Text("Files you receive with XferGo will appear here.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             } else {
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f)) {
                     items(files, key = { it.absolutePath }) { file ->
-                        Card(colors = CardDefaults.cardColors(containerColor = ReceivedPanel), shape = RoundedCornerShape(16.dp)) {
+                        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(16.dp)) {
                             Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Default.InsertDriveFile, null, tint = ReceivedCyan)
+                                    Icon(Icons.Default.InsertDriveFile, null, tint = MaterialTheme.colorScheme.primary)
                                     Spacer(Modifier.width(10.dp))
                                     Column(Modifier.weight(1f)) {
-                                        Text(file.name, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 2)
-                                        Text("${receivedFormatSize(file.length())} • ${DateFormat.getDateTimeInstance().format(Date(file.lastModified()))}", color = ReceivedMuted, fontSize = 11.sp)
+                                        Text(file.name, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, maxLines = 2)
+                                        Text("${receivedFormatSize(file.length())} • ${DateFormat.getDateTimeInstance().format(Date(file.lastModified()))}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
                                     }
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
@@ -146,7 +141,7 @@ fun ReceivedFilesScreen(context: Context, onBack: () -> Unit) {
                     }
                 }
             }
-            Text("Files remain in XferGo app storage until you export or delete them.", color = ReceivedMuted, fontSize = 11.sp)
+            Text("Files remain in XferGo app storage until you export or delete them.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
         }
     }
 }
