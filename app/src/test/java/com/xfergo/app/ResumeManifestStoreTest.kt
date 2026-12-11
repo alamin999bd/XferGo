@@ -1,0 +1,56 @@
+package com.xfergo.app
+
+import java.util.UUID
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class ResumeManifestStoreTest {
+    @get:Rule val temporaryFolder = TemporaryFolder()
+
+    private fun manifest(
+        id: String = UUID.randomUUID().toString(),
+        size: Long = 4096L,
+        offset: Long = 1024L,
+        updated: Long = System.currentTimeMillis()
+    ) = ResumeManifest(
+        id, 0, "পরীক্ষা.pdf", size, offset, "ab".repeat(32),
+        ".xfergo-${UUID.randomUUID()}.part", updated
+    )
+
+    @Test fun savesAndLoadsManifest() {
+        val store = ResumeManifestStore(temporaryFolder.newFolder())
+        val expected = manifest()
+        store.save(expected)
+        assertEquals(expected, store.load(expected.transferId))
+    }
+
+    @Test fun rejectsOffsetBeyondFileSize() {
+        val store = ResumeManifestStore(temporaryFolder.newFolder())
+        try { store.save(manifest(size = 10L, offset = 11L)); fail("Invalid offset accepted") }
+        catch (_: IllegalArgumentException) { }
+    }
+
+    @Test fun rejectsUnsafeFileName() {
+        val store = ResumeManifestStore(temporaryFolder.newFolder())
+        try { store.save(manifest().copy(fileName = "../private.txt")); fail("Unsafe name accepted") }
+        catch (_: IllegalArgumentException) { }
+    }
+
+    @Test fun expiresOldRecords() {
+        val store = ResumeManifestStore(temporaryFolder.newFolder(), retentionMillis = 1_000L)
+        val old = manifest(updated = 1_000L)
+        store.save(old)
+        assertEquals(1, store.cleanupExpired(nowMillis = 3_000L))
+        assertNull(store.load(old.transferId))
+    }
+
+    @Test fun deletesSelectedRecord() {
+        val store = ResumeManifestStore(temporaryFolder.newFolder())
+        val saved = manifest()
+        store.save(saved)
+        store.delete(saved.transferId)
+        assertNull(store.load(saved.transferId))
+    }
+}
