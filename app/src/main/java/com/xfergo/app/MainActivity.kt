@@ -3,6 +3,8 @@ package com.xfergo.app
 import android.content.Context
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -12,6 +14,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.CallMade
@@ -29,14 +32,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.io.File
+import java.net.Inet4Address
+import java.net.NetworkInterface
+import java.net.ServerSocket
+import java.security.SecureRandom
 import java.util.Locale
 
 private val Navy = Color(0xFF071426)
 private val Panel = Color(0xFF10243B)
 private val Cyan = Color(0xFF35D6E8)
 private val Muted = Color(0xFF9DB3C9)
+private val MainHandler = Handler(Looper.getMainLooper())
 
 private data class PickedFile(val uri: Uri, val name: String, val size: Long)
 
@@ -46,16 +56,10 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme(
                 colorScheme = darkColorScheme(
-                    primary = Cyan,
-                    background = Navy,
-                    surface = Panel,
-                    onPrimary = Navy,
-                    onBackground = Color.White,
-                    onSurface = Color.White
+                    primary = Cyan, background = Navy, surface = Panel,
+                    onPrimary = Navy, onBackground = Color.White, onSurface = Color.White
                 )
-            ) {
-                XferGoApp(this)
-            }
+            ) { XferGoApp(this) }
         }
     }
 }
@@ -64,29 +68,17 @@ class MainActivity : ComponentActivity() {
 private fun XferGoApp(context: Context) {
     var screen by remember { mutableStateOf("home") }
     var pickedFiles by remember { mutableStateOf<List<PickedFile>>(emptyList()) }
-
     when (screen) {
-        "send" -> SendScreen(
-            files = pickedFiles,
-            onBack = { screen = "home" },
-            onFilesPicked = { pickedFiles = it },
-            context = context
-        )
-        "receive" -> ReceiveScreen(onBack = { screen = "home" })
-        else -> HomeScreen(
-            onSend = { screen = "send" },
-            onReceive = { screen = "receive" }
-        )
+        "send" -> SendScreen(pickedFiles, { screen = "home" }, { pickedFiles = it }, context)
+        "receive" -> ReceiveScreen { screen = "home" }
+        else -> HomeScreen({ screen = "send" }, { screen = "receive" })
     }
 }
 
 @Composable
 private fun HomeScreen(onSend: () -> Unit, onReceive: () -> Unit) {
     Surface(Modifier.fillMaxSize(), color = Navy) {
-        Column(
-            Modifier.fillMaxSize().padding(22.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp)
-        ) {
+        Column(Modifier.fillMaxSize().padding(22.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("XferGo", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = Color.White)
@@ -98,24 +90,14 @@ private fun HomeScreen(onSend: () -> Unit, onReceive: () -> Unit) {
                 Column(Modifier.padding(20.dp)) {
                     Text("Share files your way", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.height(8.dp))
-                    Text("Choose files and prepare to transfer between nearby devices.", color = Muted)
+                    Text("Choose files and transfer between nearby devices.", color = Muted)
                     Spacer(Modifier.height(18.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Button(
-                            onClick = onSend,
-                            modifier = Modifier.weight(1f),
-                            colors = ButtonDefaults.buttonColors(containerColor = Cyan)
-                        ) {
-                            Icon(Icons.Default.CallMade, contentDescription = null)
-                            Text("  Send", color = Navy)
+                        Button(onClick = onSend, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Cyan)) {
+                            Icon(Icons.Default.CallMade, null); Text("  Send", color = Navy)
                         }
-                        Button(
-                            onClick = onReceive,
-                            modifier = Modifier.weight(1f),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF23415D))
-                        ) {
-                            Icon(Icons.Default.CallReceived, contentDescription = null)
-                            Text("  Receive")
+                        Button(onClick = onReceive, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF23415D))) {
+                            Icon(Icons.Default.CallReceived, null); Text("  Receive")
                         }
                     }
                 }
@@ -123,85 +105,51 @@ private fun HomeScreen(onSend: () -> Unit, onReceive: () -> Unit) {
             Text("QUICK ACCESS", color = Cyan, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
                 Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.History, contentDescription = null, tint = Cyan)
-                    Text("  Transfer history", color = Color.White)
-                    Spacer(Modifier.weight(1f))
-                    Text("Coming soon", color = Muted, fontSize = 12.sp)
+                    Icon(Icons.Default.History, null, tint = Cyan); Text("  Transfer history", color = Color.White)
+                    Spacer(Modifier.weight(1f)); Text("Coming soon", color = Muted, fontSize = 12.sp)
                 }
             }
             Spacer(Modifier.weight(1f))
-            Text(
-                "Offline transfer engine is under development",
-                color = Color(0xFF8198AF),
-                fontSize = 12.sp,
-                modifier = Modifier.align(Alignment.CenterHorizontally)
-            )
+            Text("Local transfer: same Wi-Fi or hotspot", color = Color(0xFF8198AF), fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
         }
     }
 }
 
 @Composable
-private fun SendScreen(
-    files: List<PickedFile>,
-    onBack: () -> Unit,
-    onFilesPicked: (List<PickedFile>) -> Unit,
-    context: Context
-) {
-    val picker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenMultipleDocuments()
-    ) { uris ->
+private fun SendScreen(files: List<PickedFile>, onBack: () -> Unit, onFilesPicked: (List<PickedFile>) -> Unit, context: Context) {
+    var receiverIp by remember { mutableStateOf("") }
+    var pin by remember { mutableStateOf("") }
+    var status by remember { mutableStateOf("Select files, then enter the receiver's IP and PIN.") }
+    var sending by remember { mutableStateOf(false) }
+    var progress by remember { mutableFloatStateOf(0f) }
+    var progressText by remember { mutableStateOf("") }
+
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         val selected = uris.mapNotNull { uri ->
-            runCatching {
-                context.contentResolver.takePersistableUriPermission(
-                    uri,
-                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
-                )
-            }
+            runCatching { context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
             readPickedFile(context, uri)
         }
         onFilesPicked((files + selected).distinctBy { it.uri })
     }
 
-    ScreenFrame(title = "Send files", onBack = onBack) {
+    ScreenFrame("Send files", onBack) {
         Text("SELECT FILES", color = Cyan, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-        Text(
-            "Choose photos, videos, music, documents, APKs or any other file.",
-            color = Muted
-        )
-        Button(
-            onClick = { picker.launch(arrayOf("*/*")) },
-            modifier = Modifier.fillMaxWidth(),
-            colors = ButtonDefaults.buttonColors(containerColor = Cyan)
-        ) {
-            Icon(Icons.Default.FolderOpen, contentDescription = null)
-            Text("  Choose files", color = Navy, fontWeight = FontWeight.Bold)
+        Text("Photos, videos, music, documents, APKs and other files are supported.", color = Muted)
+        Button(onClick = { picker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Cyan)) {
+            Icon(Icons.Default.FolderOpen, null); Text("  Choose files", color = Navy, fontWeight = FontWeight.Bold)
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Selected files", color = Color.White, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.weight(1f))
-            Text(files.size.toString(), color = Cyan, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.weight(1f)); Text(files.size.toString(), color = Cyan, fontWeight = FontWeight.Bold)
         }
         if (files.isEmpty()) {
-            Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
-                Text(
-                    "No files selected yet.",
-                    color = Muted,
-                    modifier = Modifier.fillMaxWidth().padding(18.dp)
-                )
-            }
+            Card(colors = CardDefaults.cardColors(containerColor = Panel)) { Text("No files selected yet.", color = Muted, modifier = Modifier.fillMaxWidth().padding(16.dp)) }
         } else {
-            LazyColumn(
-                modifier = Modifier.weight(1f, fill = false),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
+            LazyColumn(modifier = Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(files, key = { it.uri.toString() }) { file ->
                     Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
-                        Row(
-                            Modifier.fillMaxWidth().padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(fileIcon(file.name), contentDescription = null, tint = Cyan)
-                            Spacer(Modifier.width(12.dp))
+                        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(fileIcon(file.name), null, tint = Cyan); Spacer(Modifier.width(10.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(file.name, color = Color.White, maxLines = 2)
                                 Text(formatSize(file.size), color = Muted, fontSize = 12.sp)
@@ -210,51 +158,129 @@ private fun SendScreen(
                     }
                 }
             }
-            OutlinedButton(
-                onClick = { onFilesPicked(emptyList()) },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("Clear selection")
-            }
-            Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
-                Text(
-                    "Files are selected on this device. Device connection and actual transfer are the next development step.",
-                    color = Muted,
-                    modifier = Modifier.padding(14.dp)
-                )
-            }
+            OutlinedButton(onClick = { onFilesPicked(emptyList()) }, modifier = Modifier.fillMaxWidth(), enabled = !sending) { Text("Clear selection") }
         }
+        OutlinedTextField(
+            value = receiverIp, onValueChange = { receiverIp = it.trim() }, modifier = Modifier.fillMaxWidth(),
+            label = { Text("Receiver IP address") }, placeholder = { Text("Example: 192.168.1.10") },
+            singleLine = true, enabled = !sending, colors = transferFieldColors()
+        )
+        OutlinedTextField(
+            value = pin, onValueChange = { pin = it.filter(Char::isDigit).take(6) }, modifier = Modifier.fillMaxWidth(),
+            label = { Text("6-digit pairing PIN") }, singleLine = true, enabled = !sending,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword), colors = transferFieldColors()
+        )
+        Button(
+            onClick = {
+                sending = true; progress = 0f; progressText = ""; status = "Connecting and waiting for receiver approval…"
+                LocalTransferEngine.sendFiles(
+                    context, receiverIp, pin, files.map { it.uri },
+                    onProgress = { sent, total -> MainHandler.post {
+                        progress = if (total > 0L) (sent.toDouble() / total).toFloat().coerceIn(0f, 1f) else 0f
+                        progressText = "${formatSize(sent)} / ${formatSize(total)}"
+                    } },
+                    onComplete = { MainHandler.post { sending = false; progress = 1f; status = "Transfer completed successfully." } },
+                    onError = { error -> MainHandler.post { sending = false; status = "Transfer failed: $error" } }
+                )
+            },
+            modifier = Modifier.fillMaxWidth(), enabled = files.isNotEmpty() && receiverIp.isNotBlank() && pin.length == 6 && !sending,
+            colors = ButtonDefaults.buttonColors(containerColor = Cyan)
+        ) { Text(if (sending) "Sending…" else "Connect & Send", color = Navy, fontWeight = FontWeight.Bold) }
+        if (sending || progress > 0f) {
+            LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth(), color = Cyan)
+            Text(progressText, color = Muted, fontSize = 12.sp)
+        }
+        Text(status, color = if (status.startsWith("Transfer failed")) Color(0xFFFF9B9B) else Muted)
+        Text("Both devices must use the same Wi-Fi/hotspot. Enter the IP and PIN shown on the receiving phone.", color = Muted, fontSize = 12.sp)
     }
 }
 
 @Composable
 private fun ReceiveScreen(onBack: () -> Unit) {
-    ScreenFrame(title = "Receive files", onBack = onBack) {
+    val pin = remember { (100000 + SecureRandom().nextInt(900000)).toString() }
+    val ip = remember { findLocalIpv4() }
+    var status by remember { mutableStateOf("Starting receiver…") }
+    var incoming by remember { mutableStateOf<List<LocalTransferEngine.IncomingFile>?>(null) }
+    var approveAction by remember { mutableStateOf<((Boolean) -> Unit)?>(null) }
+    var received by remember { mutableStateOf<List<File>>(emptyList()) }
+    var serverError by remember { mutableStateOf<String?>(null) }
+
+    DisposableEffect(pin) {
+        var server: ServerSocket? = null
+        try {
+            server = LocalTransferEngine.startReceiver(
+                context = androidx.compose.ui.platform.LocalContext.current,
+                pin = pin,
+                onRequest = { files, respond -> MainHandler.post {
+                    incoming = files
+                    approveAction = respond
+                    status = "Incoming transfer request. Review the files."
+                } },
+                onComplete = { saved -> MainHandler.post {
+                    received = saved
+                    status = "Received ${saved.size} file(s) successfully."
+                    incoming = null; approveAction = null
+                } },
+                onError = { message -> MainHandler.post {
+                    serverError = message
+                    status = "Receiver stopped: $message"
+                } }
+            )
+            status = "Waiting for a sender…"
+        } catch (e: Exception) {
+            serverError = e.message ?: "Could not start receiver"
+            status = "Could not start receiver."
+        }
+        onDispose { runCatching { server?.close() } }
+    }
+
+    if (incoming != null) {
+        AlertDialog(
+            onDismissRequest = { },
+            title = { Text("Incoming files") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("A nearby device wants to send these files:")
+                    incoming!!.forEach { file ->
+                        Text("• ${file.name} — ${formatSize(file.size)}", fontSize = 13.sp)
+                    }
+                    Text("Accept only if you trust the sender.", color = Color(0xFFB85C5C))
+                }
+            },
+            confirmButton = { TextButton(onClick = { approveAction?.invoke(true); status = "Receiving files…"; incoming = null }) { Text("Accept") } },
+            dismissButton = { TextButton(onClick = { approveAction?.invoke(false); status = "Transfer declined."; incoming = null }) { Text("Decline") } }
+        )
+    }
+
+    ScreenFrame("Receive files", onBack) {
         Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(20.dp)) {
-            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Icon(Icons.Default.CallReceived, contentDescription = null, tint = Cyan)
-                Text("Get ready to receive", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                Text(
-                    "The receiver interface is prepared. Nearby discovery, QR pairing and secure file receiving are being implemented next.",
-                    color = Muted
-                )
-                Text("No files can be received yet.", color = Cyan, fontWeight = FontWeight.SemiBold)
+            Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Icon(Icons.Default.CallReceived, null, tint = Cyan)
+                Text("Ready to receive", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text("Connect both phones to the same Wi-Fi network or turn on one phone's hotspot.", color = Muted)
+                Text("YOUR IP ADDRESS", color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text(ip ?: "IP not detected — check Wi-Fi/hotspot", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                Text("PORT  ${LocalTransferEngine.DEFAULT_PORT}", color = Muted, fontSize = 12.sp)
+                Text("PAIRING PIN", color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text(pin, color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Bold, letterSpacing = 6.sp)
+                Text(status, color = if (serverError != null) Color(0xFFFF9B9B) else Muted)
             }
         }
+        if (received.isNotEmpty()) {
+            Text("RECEIVED FILES", color = Cyan, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            received.forEach { file -> Text("✓ ${file.name}", color = Color.White, fontSize = 13.sp) }
+            Text("Saved in XferGo's app storage under Received.", color = Muted, fontSize = 12.sp)
+        }
+        Text("Keep this screen open while receiving. The first LAN version accepts one sender per session. Transfer is not encrypted yet.", color = Muted, fontSize = 12.sp)
     }
 }
 
 @Composable
 private fun ScreenFrame(title: String, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     Surface(Modifier.fillMaxSize(), color = Navy) {
-        Column(
-            Modifier.fillMaxSize().padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
+        Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.Default.ArrowBack, contentDescription = "Back", tint = Color.White)
-                }
+                IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back", tint = Color.White) }
                 Text(title, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
             }
             content()
@@ -262,18 +288,32 @@ private fun ScreenFrame(title: String, onBack: () -> Unit, content: @Composable 
     }
 }
 
-private fun readPickedFile(context: Context, uri: Uri): PickedFile? {
-    return runCatching {
-        context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
-            val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-            val sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE)
-            if (!cursor.moveToFirst()) return@runCatching null
-            val name = if (nameIndex >= 0) cursor.getString(nameIndex) else null
-            val size = if (sizeIndex >= 0 && !cursor.isNull(sizeIndex)) cursor.getLong(sizeIndex) else 0L
-            PickedFile(uri, name ?: "Unnamed file", size)
-        } ?: PickedFile(uri, uri.lastPathSegment ?: "Selected file", 0L)
-    }.getOrNull()
-}
+@Composable
+private fun transferFieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedTextColor = Color.White, unfocusedTextColor = Color.White,
+    focusedBorderColor = Cyan, unfocusedBorderColor = Muted,
+    focusedLabelColor = Cyan, unfocusedLabelColor = Muted,
+    cursorColor = Cyan
+)
+
+private fun findLocalIpv4(): String? = runCatching {
+    val addresses = NetworkInterface.getNetworkInterfaces().toList()
+        .flatMap { it.inetAddresses.toList() }
+        .filterIsInstance<Inet4Address>()
+        .filter { !it.isLoopbackAddress && !it.isLinkLocalAddress }
+    addresses.firstOrNull { it.isSiteLocalAddress }?.hostAddress
+}.getOrNull()
+
+private fun readPickedFile(context: Context, uri: Uri): PickedFile? = runCatching {
+    context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+        val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+        val sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE)
+        if (!cursor.moveToFirst()) return@runCatching null
+        val name = if (nameIndex >= 0) cursor.getString(nameIndex) else null
+        val size = if (sizeIndex >= 0 && !cursor.isNull(sizeIndex)) cursor.getLong(sizeIndex) else 0L
+        PickedFile(uri, name ?: "Unnamed file", size)
+    } ?: PickedFile(uri, uri.lastPathSegment ?: "Selected file", 0L)
+}.getOrNull()
 
 @Composable
 private fun fileIcon(name: String) = when (name.substringAfterLast('.', "").lowercase(Locale.ROOT)) {
