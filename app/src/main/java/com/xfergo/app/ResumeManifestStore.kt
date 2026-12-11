@@ -18,7 +18,8 @@ data class ResumeManifest(
     val committedOffset: Long,
     val receiverFingerprint: String,
     val partialFileName: String,
-    val updatedAtMillis: Long
+    val updatedAtMillis: Long,
+    val sourceSha256Hex: String = "0".repeat(64)
 )
 
 class ResumeManifestStore(
@@ -55,6 +56,7 @@ class ResumeManifestStore(
                 out.writeUTF(manifest.receiverFingerprint)
                 out.writeUTF(manifest.partialFileName)
                 out.writeLong(manifest.updatedAtMillis)
+                out.writeUTF(manifest.sourceSha256Hex)
                 out.flush()
                 raw.fd.sync()
             }
@@ -128,6 +130,7 @@ class ResumeManifestStore(
             "Invalid partial file name"
         }
         require(m.updatedAtMillis > 0L) { "Invalid manifest timestamp" }
+        require(m.sourceSha256Hex.matches(Regex("[0-9a-f]{64}"))) { "Invalid source digest" }
     }
 
     private fun manifestFile(id: String) = File(directory, id + EXTENSION)
@@ -140,7 +143,7 @@ class ResumeManifestStore(
 
     companion object {
         private const val MAGIC = 0x58465231
-        private const val FORMAT_VERSION = 1
+        private const val FORMAT_VERSION = 2
         private const val EXTENSION = ".xferresume"
         private const val DEFAULT_MAX_RECORDS = 20
         private const val DEFAULT_RETENTION_MILLIS = 7L * 24L * 60L * 60L * 1000L
