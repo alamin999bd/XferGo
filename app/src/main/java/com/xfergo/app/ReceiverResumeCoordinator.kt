@@ -151,9 +151,10 @@ internal class ReceiverResumeCoordinator(
 
     private fun findFinalizedCandidate(root: File, manifest: ResumeManifest): File? {
         val safeName = LocalTransferEngine.safeReceivedFileName(manifest.fileName)
-        val dot = safeName.lastIndexOf('.').takeIf { it > 0 }
-        val base = if (dot == null) safeName else safeName.substring(0, dot)
-        val extension = if (dot == null) "" else safeName.substring(dot)
+        val base = safeName.substringBeforeLast('.', safeName)
+        val extension = safeName.substringAfterLast('.', "").let { ext ->
+            if (ext.isEmpty()) "" else ".$ext"
+        }
         val collisionPattern = Regex(
             "^" + Regex.escape(base) + " \\([1-9][0-9]*\\)" + Regex.escape(extension) + "$"
         )
