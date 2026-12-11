@@ -22,6 +22,7 @@ Last updated: 2026-12-11
 - [x] Retry after failure/cancellation; retry starts the selected files from the beginning, not from the last byte.
 - [x] SHA-256 per-file integrity verification; incomplete or invalid files are deleted.
 - [x] Receiver can accept sequential senders while the Receive screen remains open.
+- [x] Group send to up to 10 saved receivers sequentially (not simultaneously); receiver details can be added from scanned QR or manual IP/PIN/fingerprint. Builds #96 and #97 succeeded.
 - [x] Local transfer history (up to 200 metadata records).
 - [x] Nearby-device discovery using Android NSD/mDNS, with manual IP fallback.
 - [x] Android Keystore-backed RSA-2048 TLS identity and SHA-256 certificate fingerprint pinning.
@@ -35,13 +36,14 @@ Last updated: 2026-12-11
 - Builds #81 and #82 succeeded after receiver-side cancellation fixes.
 - Builds #83 and #84 succeeded after adding retry support.
 - Builds #85 and #86 succeeded after adding sender pause/resume.
+- Builds #96 and #97 succeeded after adding sequential group sending (up to 10 receivers).
 - Build #88 succeeded and uploaded XferGo-debug (~28.9 MB) and XferGo-source (~28 KB) artifacts.
 - Earlier CI successes include Builds #34, #35, #36, #37, #40 retry, #52, #57, #58, #64, #67 and #72.
 - CI success verifies compilation and packaging only. It does not prove that two physical devices can connect or transfer files correctly.
 
 ## Remaining work
-- [ ] Simultaneous multi-device/group sending.
-- [ ] Online/remote transfer; needs a signaling approach and possibly relay infrastructure. No provider or credentials are configured.
+- [x] Sequential group sending to up to 10 receivers. [ ] Simultaneous multi-device receiving/sending remains unimplemented.
+- [ ] Online/remote transfer; architecture and provider requirements are documented in REMOTE_TRANSFER_PLAN.md. No provider or credentials are configured.
 - [ ] Byte-offset resume after a broken connection. Current pause/resume works only while the same connection remains alive; Retry starts from the beginning.
 - [ ] Physical-device verification: install/launch, QR camera scan, NSD discovery, hotspot compatibility, TLS fingerprint mismatch, correct/incorrect PIN, cancel, pause/resume, retry, large files and Received Files operations.
 - [ ] Configure the four XferGo signing secrets described in SIGNING_SETUP.md, then run the Signed Android Release workflow to produce a signed Release APK.
