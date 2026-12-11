@@ -31,6 +31,7 @@ Last updated: 2026-12-11
 - [x] QR pairing and camera scanning; payload includes IP, port, PIN, TLS fingerprint, single-use nonce and five-minute expiry.
 - [x] Receiver PIN rate limiting: five failed attempts cause a 60-second lockout.
 - [x] Received Files manager: browse, open, share, export through Android document picker and delete; shows total received-file size and device available space.
+- [x] Received Files manager can save directly to Downloads/XferGo through MediaStore on Android 10+; Android 8/9 uses the existing document picker export flow. Copying runs off the main thread and failed saves remove the incomplete Downloads item.
 - [x] CI packages Debug APK and Source ZIP artifacts.
 - [x] Stable Release signing configuration and manual signed-release workflow prepared; requires four repository Actions secrets.
 - [x] Receive-side filename sanitization preserves Unicode letters/marks (including Bangla), normalizes names to NFC, and blocks path separators/control characters and leading-dot traversal names.
@@ -66,7 +67,7 @@ Last updated: 2026-12-11
 - [ ] Add end-to-end socket tests for interruption/reconnect, process restart, replay and legacy/new negotiation. Unit tests now cover completed-file boundary recovery and multi-file advancement, but live socket fault injection and two-device tests remain pending. Low-storage and duplicate-name physical tests remain pending.
 - [ ] Simultaneous multi-device receiving/sending remains unimplemented; current group sending is sequential.
 - [ ] Online/remote transfer; architecture and provider requirements are documented in REMOTE_TRANSFER_PLAN.md. No provider or credentials are configured.
-- [ ] Public Downloads/MediaStore save; currently app-specific Received storage with SAF export.
+- [x] Public Downloads/MediaStore save added for Android 10+; older Android versions use SAF export. Device verification remains pending.
 - [ ] Physical-device verification: install/launch, QR camera scan, NSD discovery, hotspot compatibility, TLS fingerprint mismatch, correct/incorrect PIN, cancel, pause/resume, retry, large files and Received Files operations.
 - [ ] Configure the four XferGo signing secrets in SIGNING_SETUP.md, then run the Signed Android Release workflow.
 - [ ] Complete two-device acceptance tests in TEST_PLAN.md and fix failures before calling the app production-ready.
