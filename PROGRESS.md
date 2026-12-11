@@ -39,7 +39,7 @@ Last updated: 2026-12-11
 - [x] Protocol v2 negotiation and compatibility path: versioned header + explicit ACK; same-pinned-certificate reconnect for legacy fallback only if the peer closes before ACK. No fallback on TLS/fingerprint failure. Older installed APK interoperability still needs two-device testing.
 - [x] Private binary resume manifest store with strict validation, atomic replacement, 20-record cap and seven-day expiry; unit tested.
 - [x] Immutable sender source staging: ContentResolver streams are copied to app-private cache, size/hash checked and fsynced; 2 GiB quota, 16 MiB reserve and cleanup.
-- [x] Isolated receiver 1 MiB chunk checkpoint writer with fsync-before-manifest ordering, strict offsets, tail truncation and committed-prefix SHA-256 recovery; unit tested.
+- [x] Receiver 1 MiB chunk checkpoint writer is connected to negotiated chunk receive: each accepted frame is validated, appended, fsynced and then committed to the private manifest. Interrupted I/O preserves the hidden partial file and manifest; successful full-file SHA-256 verification atomically finalizes the file and removes its manifest. CI for this network integration is pending.
 - [x] Added and integrated negotiated chunk-frame transfer into LocalTransferEngine: new sender advertises the chunk capability; receiver validates transfer UUID, file index, exact sequential byte offset and bounded payload (max 1 MiB) before writing. Sender uses 1 MiB chunks. Old legacy raw transfer remains available through the existing same-pinned-certificate fallback. The isolated codec has six focused tests and protocol tests cover capability acceptance/unknown-bit rejection. Durable fsync checkpoints are not yet connected to this network path.
 
 ## Automated CI verification
@@ -55,7 +55,7 @@ Last updated: 2026-12-11
 - [x] Integrate chunk capability negotiation and chunk framing into LocalTransferEngine while preserving legacy transfer path; latest integration CI is running.
 - [ ] Add transfer ID and immutable staged source identity to wire metadata.
 - [ ] Add reconnect negotiation, same-pinned-certificate verification, PIN validation and receiver approval on every reconnect.
-- [ ] Connect DurableChunkWriter to incoming chunk handling, recover/truncate partial files, validate committed offsets and finalize only after full-file SHA-256.
+- [x] Connect DurableChunkWriter to incoming chunk handling with per-chunk fsync and manifest checkpointing; validate offsets and finalize only after full-file SHA-256. [ ] Reconnect must load and verify the saved checkpoint before continuing.
 - [ ] Add UI/history states and Resume/Cancel/Retry controls.
 - [ ] Add tests for interrupted writes, wrong offsets, changed source, low storage, duplicate names, replay, legacy/new negotiation and safe downgrade.
 - [ ] Simultaneous multi-device receiving/sending remains unimplemented; current group sending is sequential.
