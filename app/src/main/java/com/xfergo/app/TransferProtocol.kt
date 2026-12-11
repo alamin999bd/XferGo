@@ -13,6 +13,7 @@ import java.io.DataOutputStream
 internal object TransferProtocol {
     const val NEGOTIATION_MARKER: Int = Int.MIN_VALUE
     const val CURRENT_VERSION: Int = 2
+    const val VERSIONED_HEADER_ACK: Int = 0x5A
     const val SUPPORTED_CAPABILITIES: Int = 0
 
     data class Header(
