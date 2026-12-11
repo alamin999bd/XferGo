@@ -337,6 +337,7 @@ private fun ReceiveScreen(onBack: () -> Unit) {
     var receiveSpeedText by remember { mutableStateOf("") }
     var receiveEtaText by remember { mutableStateOf("") }
     var receiving by remember { mutableStateOf(false) }
+    var receiverTask by remember { mutableStateOf<LocalTransferEngine.ReceiverTask?>(null) }
     var serverError by remember { mutableStateOf<String?>(null) }
     val appContext = androidx.compose.ui.platform.LocalContext.current
     val certificateFingerprint = remember { runCatching { TlsIdentity.fingerprint(TlsIdentity.ensureIdentity(appContext)) }.getOrNull() }
@@ -352,7 +353,6 @@ private fun ReceiveScreen(onBack: () -> Unit) {
     }
 
     DisposableEffect(pin, pairingSession.nonce) {
-        var receiverTask: LocalTransferEngine.ReceiverTask? = null
         val nearbyDiscovery = NsdPeerDiscovery(appContext)
         try {
             receiverTask = LocalTransferEngine.startReceiver(
@@ -401,7 +401,7 @@ private fun ReceiveScreen(onBack: () -> Unit) {
             serverError = e.message ?: "Could not start receiver"
             status = "Could not start receiver."
         }
-        onDispose { nearbyDiscovery.close(); runCatching { receiverTask?.stop() } }
+        onDispose { nearbyDiscovery.close(); runCatching { receiverTask?.stop() }; receiverTask = null }
     }
 
     if (incoming != null) {
