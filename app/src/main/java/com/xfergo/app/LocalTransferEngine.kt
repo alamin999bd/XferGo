@@ -648,10 +648,12 @@ object LocalTransferEngine {
             val store = SenderResumeStore(File(context.noBackupFilesDir, "xfergo-sender-resume"))
             val staged = mutableListOf<SourceStager.StagedSource>()
             var preserve = false
+            var savedTransferId: String? = null
             try {
                 task.checkActive()
                 require(pin.length == 6 && pin.all { it.isDigit() }) { "PIN must be 6 digits" }
                 val session = store.load(transferId) ?: error("Saved transfer session was not found or has expired")
+                savedTransferId = session.transferId
                 val stagingDirectory = File(context.noBackupFilesDir, "xfergo-staging")
                 require(store.verifyStagedSources(stagingDirectory, session)) {
                     "Saved source files are missing or changed. This transfer cannot be resumed safely."
@@ -772,6 +774,7 @@ object LocalTransferEngine {
             } catch (error: Exception) {
                 val interruptedByTransport = error is java.io.IOException && error !is javax.net.ssl.SSLException
                 preserve = interruptedByTransport
+                if (!preserve) savedTransferId?.let(store::delete)
                 task.cancel()
                 onError(if (error is InterruptedException || taskCancelledMessage(error)) {
                     "Transfer cancelled"
