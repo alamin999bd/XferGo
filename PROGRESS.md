@@ -29,11 +29,13 @@ Last updated: 2026-12-11
 ## Automated build status
 - Build #33 failed during TLS socket integration.
 - Builds #34 and #35 succeeded after the integration/UI changes.
-- Latest socket-cleanup fix is committed; its new CI build must complete before this change is marked build-verified.
+- Builds #36 and #37 succeeded after socket-cleanup and progress-file corrections.
+- QR generation dependency, payload helper and Receive-screen display are committed; CI verification is pending.
 - CI success confirms compilation/package build only; it does not prove two-device runtime interoperability.
 
 ## Not implemented / remaining
-- [ ] QR pairing (QR generation and scanning).
+- [x] QR pairing foundation: Receive screen generates a QR containing local IP, port, six-digit PIN, TLS fingerprint, random nonce and 5-minute expiry; user can refresh it.
+- [ ] QR scanning on Sender and strict payload/expiry validation before populating connection fields.
 - [ ] Pause/resume and retry of interrupted transfers.
 - [ ] Transfer speed display.
 - [ ] Simultaneous multi-device/group sending.
