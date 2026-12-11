@@ -121,6 +121,7 @@ private fun HomeScreen(onSend: () -> Unit, onReceive: () -> Unit, onHistory: () 
 private fun SendScreen(files: List<PickedFile>, onBack: () -> Unit, onFilesPicked: (List<PickedFile>) -> Unit, context: Context) {
     var receiverIp by remember { mutableStateOf("") }
     var pin by remember { mutableStateOf("") }
+    var receiverFingerprint by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("Select files, then enter the receiver's IP and PIN.") }
     var sending by remember { mutableStateOf(false) }
     var sendTask by remember { mutableStateOf<LocalTransferEngine.TransferTask?>(null) }
@@ -215,6 +216,11 @@ private fun SendScreen(files: List<PickedFile>, onBack: () -> Unit, onFilesPicke
             singleLine = true, enabled = !sending, colors = transferFieldColors()
         )
         OutlinedTextField(
+            value = receiverFingerprint, onValueChange = { receiverFingerprint = it.filter { ch -> ch in "0123456789abcdefABCDEF:" }.uppercase() }, modifier = Modifier.fillMaxWidth(),
+            label = { Text("Receiver SHA-256 fingerprint") }, placeholder = { Text("Copy from Receive screen") },
+            enabled = !sending, colors = transferFieldColors()
+        )
+        OutlinedTextField(
             value = pin, onValueChange = { pin = it.filter(Char::isDigit).take(6) }, modifier = Modifier.fillMaxWidth(),
             label = { Text("6-digit pairing PIN") }, singleLine = true, enabled = !sending,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword), colors = transferFieldColors()
@@ -223,7 +229,7 @@ private fun SendScreen(files: List<PickedFile>, onBack: () -> Unit, onFilesPicke
             onClick = {
                 sending = true; progress = 0f; progressText = ""; status = "Connecting and waiting for receiver approval…"
                 sendTask = LocalTransferEngine.sendFiles(
-                    context, receiverIp, pin, files.map { it.uri },
+                    context, receiverIp, pin, receiverFingerprint, files.map { it.uri },
                     onProgress = { sent, total -> MainHandler.post {
                         progress = if (total > 0L) (sent.toDouble() / total).toFloat().coerceIn(0f, 1f) else 0f
                         progressText = "${formatSize(sent)} / ${formatSize(total)}"
@@ -238,7 +244,7 @@ private fun SendScreen(files: List<PickedFile>, onBack: () -> Unit, onFilesPicke
                     } }
                 )
             },
-            modifier = Modifier.fillMaxWidth(), enabled = files.isNotEmpty() && receiverIp.isNotBlank() && pin.length == 6 && !sending,
+            modifier = Modifier.fillMaxWidth(), enabled = files.isNotEmpty() && receiverIp.isNotBlank() && pin.length == 6 && receiverFingerprint.length == 95 && !sending,
             colors = ButtonDefaults.buttonColors(containerColor = Cyan)
         ) { Text(if (sending) "Sending…" else "Connect & Send", color = Navy, fontWeight = FontWeight.Bold) }
         if (sending) {
@@ -263,6 +269,7 @@ private fun ReceiveScreen(onBack: () -> Unit) {
     var received by remember { mutableStateOf<List<File>>(emptyList()) }
     var serverError by remember { mutableStateOf<String?>(null) }
     val appContext = androidx.compose.ui.platform.LocalContext.current
+    val certificateFingerprint = remember { runCatching { TlsIdentity.fingerprint(TlsIdentity.ensureIdentity(appContext)) }.getOrNull() }
 
     DisposableEffect(pin) {
         var server: ServerSocket? = null
@@ -323,6 +330,9 @@ private fun ReceiveScreen(onBack: () -> Unit) {
                 Text("YOUR IP ADDRESS", color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 Text(ip ?: "IP not detected — check Wi-Fi/hotspot", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
                 Text("PORT  ${LocalTransferEngine.DEFAULT_PORT}", color = Muted, fontSize = 12.sp)
+                Text("TLS SHA-256 FINGERPRINT", color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text(certificateFingerprint ?: "Could not create secure device identity", color = Color.White, fontSize = 10.sp)
+                Text("Copy this fingerprint to the sender device before connecting.", color = Muted, fontSize = 11.sp)
                 Text("PAIRING PIN", color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 Text(pin, color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Bold, letterSpacing = 6.sp)
                 Text(status, color = if (serverError != null) Color(0xFFFF9B9B) else Muted)
@@ -333,7 +343,7 @@ private fun ReceiveScreen(onBack: () -> Unit) {
             received.forEach { file -> Text("✓ ${file.name}", color = Color.White, fontSize = 13.sp) }
             Text("Saved in XferGo's app storage under Received.", color = Muted, fontSize = 12.sp)
         }
-        Text("Keep this screen open while receiving. Nearby discovery works on the same Wi-Fi/hotspot; manual IP entry remains available. Senders are handled one at a time. Transfer is not encrypted yet.", color = Muted, fontSize = 12.sp)
+        Text("Keep this screen open while receiving. Nearby discovery works on the same Wi-Fi/hotspot; manual IP entry remains available. Senders are handled one at a time. TLS encrypts the connection; the sender must verify this screen’s fingerprint.", color = Muted, fontSize = 12.sp)
     }
 }
 
