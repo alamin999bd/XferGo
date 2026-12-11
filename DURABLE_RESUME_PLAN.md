@@ -54,8 +54,8 @@ Allow a sender to reconnect after Wi-Fi/hotspot interruption and continue an app
 4. [x] Isolated 1 MiB receiver chunk checkpoint writer.
 5. [x] Isolated bounded chunk-frame codec and six focused tests.
 6. [x] Advertise chunk capability after both network endpoints support it; implement per-file chunk framing in sender and receiver. CI verification is pending.
-7. [x] Add transfer ID to negotiated chunk session and per-frame metadata. [ ] Bind sender source identity/hash metadata for reconnect resume.
-8. [ ] Add reconnect exchange, per-reconnect TLS/PIN/approval and resume-offset validation.
+7. [x] Add transfer ID to negotiated chunk session and per-frame metadata; persist sender source identity/hash and pinned peer details in SenderResumeStore. [ ] Validate and consume this record during reconnect.
+8. [ ] Add reconnect exchange, per-reconnect TLS/PIN/approval and resume-offset validation; reuse the persisted sender session only after validating every staged file against its recorded size and SHA-256.
 9. [x] Connect receiver checkpoint writer with per-chunk fsync, manifest offsets and full-file hash/atomic finalization. [ ] Load and verify saved checkpoints during reconnect.
 10. [ ] Add UI/history resume controls and interruption recovery tests.
 11. [ ] Run CI, review artifacts and perform two-device LAN acceptance tests.
