@@ -78,7 +78,7 @@ class ResumeManifestStore(
                 require(input.readInt() == FORMAT_VERSION)
                 val value = ResumeManifest(
                     input.readUTF(), input.readInt(), input.readUTF(), input.readLong(),
-                    input.readLong(), input.readUTF(), input.readUTF(), input.readLong()
+                    input.readLong(), input.readUTF(), input.readUTF(), input.readLong(), input.readUTF()
                 )
                 require(input.read() == -1)
                 validate(value)
