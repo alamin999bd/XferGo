@@ -46,6 +46,55 @@ internal class ReceiverResumeCoordinator(
 
             val root = receivedDirectory.canonicalFile
             require(root.isDirectory) { "Received folder is unavailable" }
+            if (manifest.completed) {
+                val completed = File(root, manifest.completedFileName).canonicalFile
+                require(completed.parentFile == root && completed.name == manifest.completedFileName) {
+                    "Completed file path is invalid"
+                }
+                require(completed.isFile && completed.length() == manifest.fileSize) {
+                    "Previously completed file is missing or has changed size"
+                }
+                require(MessageDigest.isEqual(hashFile(completed), decodeHex(manifest.sourceSha256Hex))) {
+                    "Previously completed file failed integrity verification"
+                }
+                val nextIndex = manifest.fileIndex + 1
+                if (nextIndex == request.files.size) {
+                    return Inspection(
+                        ResumeHandshake.Response(
+                            ResumeHandshake.Decision.COMPLETE, request.transferId, request.files.size, 0L
+                        )
+                    )
+                }
+                val next = request.files[nextIndex]
+                val partialName = ".xfergo-" + java.util.UUID.randomUUID().toString() + ".part"
+                val nextPartial = File(root, partialName)
+                require(nextPartial.createNewFile()) { "Could not create next resume checkpoint" }
+                val nextManifest = ResumeManifest(
+                    transferId = request.transferId,
+                    fileIndex = nextIndex,
+                    fileName = next.name,
+                    fileSize = next.size,
+                    committedOffset = 0L,
+                    receiverFingerprint = receiverFingerprint,
+                    partialFileName = partialName,
+                    updatedAtMillis = System.currentTimeMillis(),
+                    sourceSha256Hex = next.sha256Hex
+                )
+                try {
+                    manifestStore.save(nextManifest)
+                } catch (error: Exception) {
+                    nextPartial.delete()
+                    throw error
+                }
+                return Inspection(
+                    ResumeHandshake.Response(
+                        ResumeHandshake.Decision.RESUME, request.transferId, nextIndex, 0L
+                    ),
+                    manifest = nextManifest,
+                    partialFile = nextPartial,
+                    committedPrefixSha256 = MessageDigest.getInstance("SHA-256").digest()
+                )
+            }
             val partial = File(root, manifest.partialFileName).canonicalFile
             require(partial.parentFile == root && partial.name == manifest.partialFileName) {
                 "Resume partial path is invalid"
@@ -74,6 +123,23 @@ internal class ReceiverResumeCoordinator(
                 )
             )
         }
+    }
+
+    private fun decodeHex(value: String): ByteArray = ByteArray(value.length / 2) { index ->
+        value.substring(index * 2, index * 2 + 2).toInt(16).toByte()
+    }
+
+    private fun hashFile(file: File): ByteArray {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().buffered().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                if (read > 0) digest.update(buffer, 0, read)
+            }
+        }
+        return digest.digest()
     }
 
     companion object {
