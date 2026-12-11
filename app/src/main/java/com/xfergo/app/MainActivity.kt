@@ -290,7 +290,6 @@ private fun ReceiveScreen(onBack: () -> Unit) {
 }
 
 @Composable
-@Composable
 private fun HistoryScreen(context: Context, onBack: () -> Unit) {
     var records by remember { mutableStateOf(TransferHistoryStore.read(context)) }
     ScreenFrame("Transfer history", onBack) {
@@ -326,6 +325,7 @@ private fun HistoryScreen(context: Context, onBack: () -> Unit) {
     }
 }
 
+@Composable
 private fun ScreenFrame(title: String, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     Surface(Modifier.fillMaxSize(), color = Navy) {
         Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
