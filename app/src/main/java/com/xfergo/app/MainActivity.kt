@@ -55,6 +55,7 @@ private val Muted = Color(0xFF9DB3C9)
 private val MainHandler = Handler(Looper.getMainLooper())
 
 private data class PickedFile(val uri: Uri, val name: String, val size: Long)
+private data class ReceiverTarget(val host: String, val pin: String, val fingerprint: String, val nonce: String?)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -145,6 +146,7 @@ private fun SendScreen(files: List<PickedFile>, onBack: () -> Unit, onFilesPicke
     var progressText by remember { mutableStateOf("") }
     var speedText by remember { mutableStateOf("") }
     var etaText by remember { mutableStateOf("") }
+    var groupTargets by remember { mutableStateOf<List<ReceiverTarget>>(emptyList()) }
     var nearbyPeers by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
     var discoveryStatus by remember { mutableStateOf("Nearby search is off.") }
     var discovering by remember { mutableStateOf(false) }
@@ -275,31 +277,69 @@ private fun SendScreen(files: List<PickedFile>, onBack: () -> Unit, onFilesPicke
             label = { Text("6-digit pairing PIN") }, singleLine = true, enabled = !sending,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword), colors = transferFieldColors()
         )
+        OutlinedButton(
+            onClick = {
+                val target = ReceiverTarget(receiverIp, pin, receiverFingerprint, pairingNonce)
+                groupTargets = (groupTargets + target).distinctBy { it.host + "|" + it.fingerprint }
+                receiverIp = ""; pin = ""; receiverFingerprint = ""; pairingNonce = null
+                status = "Added receiver to the send group."
+            },
+            modifier = Modifier.fillMaxWidth(),
+            enabled = !sending && receiverIp.isNotBlank() && pin.length == 6 && receiverFingerprint.length == 95
+        ) { Text("Add receiver to group") }
+        if (groupTargets.isNotEmpty()) {
+            Text("SEND GROUP • ${groupTargets.size} RECEIVER(S)", color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            groupTargets.forEachIndexed { index, target ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Receiver ${index + 1}", color = Color.White, fontWeight = FontWeight.SemiBold)
+                        Text(target.host, color = Muted, fontSize = 12.sp)
+                    }
+                    TextButton(onClick = { groupTargets = groupTargets.filterIndexed { i, _ -> i != index } }, enabled = !sending) {
+                        Text("Remove", color = Color(0xFFFF9B9B))
+                    }
+                }
+            }
+            Text("Files are sent to group receivers one after another, not simultaneously.", color = Muted, fontSize = 11.sp)
+        }
         Button(
             onClick = {
-                sending = true; transferPaused = false; retryAvailable = false; progress = 0f; progressText = ""; speedText = ""; etaText = ""; status = "Connecting and waiting for receiver approval…"
-                sendTask = LocalTransferEngine.sendFiles(
-                    context, receiverIp, pin, receiverFingerprint, files.map { it.uri },
-                    onProgress = { sent, total, speedBytesPerSecond, etaSeconds -> MainHandler.post {
-                        progress = if (total > 0L) (sent.toDouble() / total).toFloat().coerceIn(0f, 1f) else 0f
-                        progressText = "${formatSize(sent)} / ${formatSize(total)}"
-                        speedText = formatSpeed(speedBytesPerSecond)
-                        etaText = if (etaSeconds > 0L) "About ${formatDuration(etaSeconds)} remaining" else if (sent >= total) "Finishing…" else "Calculating remaining time…"
-                    } },
-                    onComplete = { MainHandler.post {
-                        files.forEach { TransferHistoryStore.add(context, "Sent", it.name, it.size, "Completed") }
-                        sending = false; transferPaused = false; retryAvailable = false; sendTask = null; progress = 1f; status = "Transfer completed successfully."
-                    } },
-                    onError = { error -> MainHandler.post {
-                        files.forEach { TransferHistoryStore.add(context, "Sent", it.name, it.size, if (error == "Transfer cancelled") "Cancelled" else "Failed") }
-                        sending = false; transferPaused = false; retryAvailable = true; sendTask = null; status = if (error == "Transfer cancelled") error else "Transfer failed: $error"
-                    } },
-                    pairingNonce = pairingNonce
-                )
+                val targets = if (groupTargets.isNotEmpty()) groupTargets else listOf(ReceiverTarget(receiverIp, pin, receiverFingerprint, pairingNonce))
+                sending = true; transferPaused = false; retryAvailable = false; progress = 0f; progressText = ""; speedText = ""; etaText = ""
+                fun sendToTarget(index: Int) {
+                    val target = targets[index]
+                    status = "Sending to receiver ${index + 1} of ${targets.size}…"
+                    sendTask = LocalTransferEngine.sendFiles(
+                        context, target.host, target.pin, target.fingerprint, files.map { it.uri },
+                        onProgress = { sent, total, speedBytesPerSecond, etaSeconds -> MainHandler.post {
+                            progress = if (total > 0L) (sent.toDouble() / total).toFloat().coerceIn(0f, 1f) else 0f
+                            progressText = "Receiver ${index + 1}/${targets.size}: ${formatSize(sent)} / ${formatSize(total)}"
+                            speedText = formatSpeed(speedBytesPerSecond)
+                            etaText = if (etaSeconds > 0L) "About ${formatDuration(etaSeconds)} remaining" else if (sent >= total) "Finishing…" else "Calculating remaining time…"
+                        } },
+                        onComplete = { MainHandler.post {
+                            files.forEach { TransferHistoryStore.add(context, "Sent", it.name, it.size, "Completed") }
+                            if (index + 1 < targets.size) {
+                                progress = 0f
+                                sendToTarget(index + 1)
+                            } else {
+                                sending = false; transferPaused = false; retryAvailable = false; sendTask = null; progress = 1f
+                                status = "Files sent successfully to all ${targets.size} receiver(s)."
+                            }
+                        } },
+                        onError = { error -> MainHandler.post {
+                            files.forEach { TransferHistoryStore.add(context, "Sent", it.name, it.size, if (error == "Transfer cancelled") "Cancelled" else "Failed") }
+                            sending = false; transferPaused = false; retryAvailable = true; sendTask = null
+                            status = "Receiver ${index + 1}/${targets.size}: " + if (error == "Transfer cancelled") error else "Transfer failed: $error"
+                        } },
+                        pairingNonce = target.nonce
+                    )
+                }
+                sendToTarget(0)
             },
-            modifier = Modifier.fillMaxWidth(), enabled = files.isNotEmpty() && receiverIp.isNotBlank() && pin.length == 6 && receiverFingerprint.length == 95 && !sending,
+            modifier = Modifier.fillMaxWidth(), enabled = files.isNotEmpty() && (groupTargets.isNotEmpty() || (receiverIp.isNotBlank() && pin.length == 6 && receiverFingerprint.length == 95)) && !sending,
             colors = ButtonDefaults.buttonColors(containerColor = Cyan)
-        ) { Text(if (sending) "Sending…" else if (retryAvailable) "Retry transfer" else "Connect & Send", color = Navy, fontWeight = FontWeight.Bold) }
+        ) { Text(if (sending) "Sending…" else if (retryAvailable) "Retry transfer" else if (groupTargets.isNotEmpty()) "Send to group" else "Connect & Send", color = Navy, fontWeight = FontWeight.Bold) }
         if (sending) {
             OutlinedButton(
                 onClick = {
