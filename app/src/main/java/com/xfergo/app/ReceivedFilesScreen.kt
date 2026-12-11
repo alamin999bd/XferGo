@@ -3,6 +3,7 @@ package com.xfergo.app
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.StatFs
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -38,7 +39,7 @@ private val ReceivedMuted = Color(0xFF9DB3C9)
 
 @Composable
 fun ReceivedFilesScreen(context: Context, onBack: () -> Unit) {
-    val directory = remember(context) { File(context.getExternalFilesDir(null), "Received") }
+    val directory = remember(context) { File(context.getExternalFilesDir(null), "Received").apply { mkdirs() } }
     var files by remember { mutableStateOf<List<File>>(emptyList()) }
     var pendingDelete by remember { mutableStateOf<File?>(null) }
     var exportSource by remember { mutableStateOf<File?>(null) }
@@ -48,6 +49,10 @@ fun ReceivedFilesScreen(context: Context, onBack: () -> Unit) {
     }
 
     LaunchedEffect(directory) { refresh() }
+    val receivedBytes = files.sumOf { it.length() }
+    val availableBytes = remember(directory, files) {
+        runCatching { StatFs(directory.absolutePath).availableBytes }.getOrDefault(0L)
+    }
 
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { destination: Uri? ->
         val source = exportSource
@@ -93,6 +98,13 @@ fun ReceivedFilesScreen(context: Context, onBack: () -> Unit) {
                 TextButton(onClick = { refresh() }) { Text("Refresh", color = ReceivedCyan) }
             }
             Text("${files.size} file(s) stored on this device", color = ReceivedMuted, fontSize = 13.sp)
+            Card(colors = CardDefaults.cardColors(containerColor = ReceivedPanel), shape = RoundedCornerShape(14.dp)) {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("STORAGE INFO", color = ReceivedCyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Text("XferGo received files: ${receivedFormatSize(receivedBytes)}", color = Color.White, fontSize = 13.sp)
+                    Text("Device space available: ${receivedFormatSize(availableBytes)}", color = ReceivedMuted, fontSize = 12.sp)
+                }
+            }
             if (files.isEmpty()) {
                 Card(colors = CardDefaults.cardColors(containerColor = ReceivedPanel), shape = RoundedCornerShape(18.dp)) {
                     Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
