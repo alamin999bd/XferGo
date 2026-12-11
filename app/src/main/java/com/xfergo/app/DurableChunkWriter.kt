@@ -22,13 +22,13 @@ internal class DurableChunkWriter(
     fun recoverAndVerify(): ByteArray {
         require(partialFile.isFile) { "Resume partial file is missing" }
         RandomAccessFile(partialFile, "rw").use { file ->
-            require(file.length() >= manifest.committedOffset) {
+            require(file.length() >= currentManifest.committedOffset) {
                 "Partial file is shorter than the last committed checkpoint"
             }
-            file.setLength(manifest.committedOffset)
+            file.setLength(currentManifest.committedOffset)
             file.fd.sync()
         }
-        return hashPrefix(partialFile, manifest.committedOffset)
+        return hashPrefix(partialFile, currentManifest.committedOffset)
     }
 
     @Synchronized
