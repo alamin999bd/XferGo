@@ -44,6 +44,7 @@ Both devices must be on the same Wi-Fi network or one phone's hotspot.
 ## D. Important limits to validate
 
 - [ ] Very large files and low-storage conditions.
+- [ ] Confirm receiver rejects a batch before payload transfer when free storage is below the total selected size, and sender displays the returned storage requirement.
 - [ ] Screen lock/background behavior during an active transfer.
 - [ ] Hotspot owner/client combinations on the Android versions available.
 - [ ] Unicode and long filenames.
