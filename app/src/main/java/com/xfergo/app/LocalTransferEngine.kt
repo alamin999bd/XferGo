@@ -143,6 +143,7 @@ object LocalTransferEngine {
         require((expectedQrNonce == null) == (expectedQrExpiryEpochSeconds == null)) { "QR nonce and expiry must be supplied together" }
         val qrNonceConsumed = AtomicBoolean(false)
         val pinAttemptLimiter = PinAttemptLimiter()
+        cleanupAbandonedReceiveFiles(context.applicationContext)
         val server = TlsIdentity.serverContext(context).serverSocketFactory.createServerSocket(port) as SSLServerSocket
         val receiverTask = ReceiverTask(server)
         Thread {
@@ -412,6 +413,21 @@ object LocalTransferEngine {
             }
         }.apply { name = "XferGo-Sender"; isDaemon = true }.start()
         return task
+    }
+
+    private fun cleanupAbandonedReceiveFiles(context: Context) {
+        // A process kill can leave an incomplete hidden .part file behind.
+        // Only remove old files at receiver startup; recent files may belong to a
+        // transfer that another process/session has not yet finished.
+        val directory = File(context.getExternalFilesDir(null), "Received")
+        val cutoff = System.currentTimeMillis() - TimeUnit.HOURS.toMillis(24)
+        directory.listFiles()?.forEach { file ->
+            if (file.isFile && file.name.startsWith(".xfergo-") &&
+                file.name.endsWith(".part") && file.lastModified() < cutoff
+            ) {
+                runCatching { file.delete() }
+            }
+        }
     }
 
     private fun formatByteCount(bytes: Long): String = when {
