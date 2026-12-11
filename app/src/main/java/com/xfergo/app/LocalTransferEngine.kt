@@ -263,6 +263,12 @@ object LocalTransferEngine {
 
         val saved = ArrayList<File>(count)
         val buffer = ByteArray(BUFFER_SIZE)
+        val resumeStore = if (chunkedTransfer) {
+            ResumeManifestStore(File(context.filesDir, "xfergo-resume")).also { it.cleanupExpired() }
+        } else null
+        val receiverFingerprint = if (chunkedTransfer) {
+            TlsIdentity.fingerprint(TlsIdentity.ensureIdentity(context))
+        } else ""
         var totalReceived = 0L
         val transferStartedAtNanos = System.nanoTime()
         for ((fileIndex, entry) in entries.withIndex()) {
@@ -281,40 +287,66 @@ object LocalTransferEngine {
             val digest = MessageDigest.getInstance("SHA-256")
             val temporaryFile = File(directory, ".xfergo-" + java.util.UUID.randomUUID().toString() + ".part")
             require(temporaryFile.createNewFile()) { "Could not create temporary receive file" }
+            val chunkWriter = if (chunkedTransfer) {
+                val manifest = ResumeManifest(
+                    transferId = negotiatedTransferId!!,
+                    fileIndex = fileIndex,
+                    fileName = safeName,
+                    fileSize = entry.size,
+                    committedOffset = 0L,
+                    receiverFingerprint = receiverFingerprint,
+                    partialFileName = temporaryFile.name,
+                    updatedAtMillis = System.currentTimeMillis()
+                )
+                resumeStore!!.save(manifest)
+                DurableChunkWriter(temporaryFile, resumeStore, manifest).also { it.recoverAndVerify() }
+            } else null
             try {
-                java.io.FileOutputStream(temporaryFile).use { rawOut ->
-                    BufferedOutputStream(rawOut, BUFFER_SIZE).use { fileOut ->
-                        var remaining = entry.size
-                        while (remaining > 0) {
-                            val read: Int
-                            if (chunkedTransfer) {
-                                val frame = TransferChunkFrame.read(input)
-                                require(frame.transferId == negotiatedTransferId) { "Chunk belongs to a different transfer" }
-                                require(frame.fileIndex == fileIndex) { "Chunk file index mismatch" }
-                                require(frame.offset == fileReceived) { "Chunk offset mismatch" }
-                                require(frame.bytes.size.toLong() <= remaining) { "Chunk exceeds declared file size" }
-                                fileOut.write(frame.bytes)
-                                digest.update(frame.bytes)
-                                read = frame.bytes.size
-                            } else {
-                                read = input.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
+                if (chunkWriter != null) {
+                    var remaining = entry.size
+                    while (remaining > 0L) {
+                        val frame = TransferChunkFrame.read(input)
+                        require(frame.transferId == negotiatedTransferId) { "Chunk belongs to a different transfer" }
+                        require(frame.fileIndex == fileIndex) { "Chunk file index mismatch" }
+                        require(frame.offset == fileReceived) { "Chunk offset mismatch" }
+                        require(frame.bytes.size.toLong() <= remaining) { "Chunk exceeds declared file size" }
+                        chunkWriter.append(fileReceived, frame.bytes)
+                        digest.update(frame.bytes)
+                        val read = frame.bytes.size
+                        remaining -= read
+                        fileReceived += read
+                        totalReceived += read
+                        val elapsedNanos = (System.nanoTime() - transferStartedAtNanos).coerceAtLeast(1L)
+                        val speedBytesPerSecond = ((totalReceived.toDouble() * 1_000_000_000.0) / elapsedNanos.toDouble()).toLong().coerceAtLeast(0L)
+                        val remainingBytes = (totalBytes - totalReceived).coerceAtLeast(0L)
+                        val etaSeconds = if (speedBytesPerSecond > 0L) {
+                            remainingBytes / speedBytesPerSecond + if (remainingBytes % speedBytesPerSecond > 0L) 1L else 0L
+                        } else 0L
+                        onReceiveProgress(entry.name, fileReceived, entry.size, totalReceived, totalBytes, speedBytesPerSecond, etaSeconds)
+                    }
+                } else {
+                    java.io.FileOutputStream(temporaryFile).use { rawOut ->
+                        BufferedOutputStream(rawOut, BUFFER_SIZE).use { fileOut ->
+                            var remaining = entry.size
+                            while (remaining > 0L) {
+                                val read = input.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
                                 require(read > 0) { "Connection ended before file completed" }
                                 fileOut.write(buffer, 0, read)
                                 digest.update(buffer, 0, read)
+                                remaining -= read
+                                fileReceived += read
+                                totalReceived += read
+                                val elapsedNanos = (System.nanoTime() - transferStartedAtNanos).coerceAtLeast(1L)
+                                val speedBytesPerSecond = ((totalReceived.toDouble() * 1_000_000_000.0) / elapsedNanos.toDouble()).toLong().coerceAtLeast(0L)
+                                val remainingBytes = (totalBytes - totalReceived).coerceAtLeast(0L)
+                                val etaSeconds = if (speedBytesPerSecond > 0L) {
+                                    remainingBytes / speedBytesPerSecond + if (remainingBytes % speedBytesPerSecond > 0L) 1L else 0L
+                                } else 0L
+                                onReceiveProgress(entry.name, fileReceived, entry.size, totalReceived, totalBytes, speedBytesPerSecond, etaSeconds)
                             }
-                            remaining -= read
-                            fileReceived += read
-                            totalReceived += read
-                            val elapsedNanos = (System.nanoTime() - transferStartedAtNanos).coerceAtLeast(1L)
-                            val speedBytesPerSecond = ((totalReceived.toDouble() * 1_000_000_000.0) / elapsedNanos.toDouble()).toLong().coerceAtLeast(0L)
-                            val remainingBytes = (totalBytes - totalReceived).coerceAtLeast(0L)
-                            val etaSeconds = if (speedBytesPerSecond > 0L) {
-                                remainingBytes / speedBytesPerSecond + if (remainingBytes % speedBytesPerSecond > 0L) 1L else 0L
-                            } else 0L
-                            onReceiveProgress(entry.name, fileReceived, entry.size, totalReceived, totalBytes, speedBytesPerSecond, etaSeconds)
+                            fileOut.flush()
+                            rawOut.fd.sync()
                         }
-                        fileOut.flush()
-                        rawOut.fd.sync()
                     }
                 }
                 val senderDigest = ByteArray(32)
@@ -323,9 +355,14 @@ object LocalTransferEngine {
                     "Integrity check failed for ${entry.name}"
                 }
                 require(temporaryFile.renameTo(target)) { "Could not finalize received file: ${entry.name}" }
+                if (chunkWriter != null) resumeStore!!.delete(negotiatedTransferId!!)
                 saved += target
             } catch (e: Exception) {
-                temporaryFile.delete()
+                val interruptedStream = e is java.io.IOException
+                if (chunkWriter == null || !interruptedStream) {
+                    temporaryFile.delete()
+                    if (chunkWriter != null) resumeStore!!.delete(negotiatedTransferId!!)
+                }
                 throw e
             }
         }
