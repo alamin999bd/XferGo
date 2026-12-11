@@ -40,7 +40,7 @@ Last updated: 2026-12-11
 - Receiver must keep the Receive screen open and explicitly approve the incoming file list.
 - The initial TCP transport is not encrypted. The PIN authenticates the session but does not encrypt file contents. Do not use it for sensitive files on untrusted networks; encryption is required before production use.
 - Files are streamed in 64 KiB blocks and stored in the app's private external-files Received folder.
-- The receiver now loops and accepts subsequent sender sessions sequentially while the Receive screen remains open. The sender now exposes a Cancel transfer action; it closes the active socket and checks cancellation between streamed chunks. Discovery, QR pairing, retry/resume, and transfer history are not implemented.
+- The receiver now loops and accepts subsequent sender sessions sequentially while the Receive screen remains open. The sender now exposes a Cancel transfer action; it closes the active socket and checks cancellation between streamed chunks. Discovery, QR pairing, and retry/resume are not implemented. Transfer history now stores file metadata and outcomes locally (up to 200 entries), without storing file contents.
 - IP discovery may not work on every hotspot/router configuration; manual IP entry is supported on the sender.
 - File sizes unavailable from a content provider are currently rejected by the sender.
 - Each transferred file now carries a SHA-256 digest; the receiver verifies it before marking the file as received and deletes a mismatched partial/corrupt file.
@@ -48,6 +48,8 @@ Last updated: 2026-12-11
 - Never put private API keys or signing credentials in source code.
 
 ## Latest verified status
+- Sender cancellation changes: Build #16 (`48761601520`) and Build #17 (`48761609213`) both completed successfully, including Debug APK artifact uploads.
+- Transfer history implementation is committed in the current changes; build verification is pending.
 - Receiver persistent-session + progress documentation commit `a821013b4945433338687db347b78c209d157254`: Build #14 (`48761326858`) completed successfully, including Debug APK artifact upload.
 - Sender cancellation is implemented in the current working change; build verification is pending.
 - Persistent receiver-session commit: 2df7622b59517378964908056f08182f6e8529d0 (build verification pending).
