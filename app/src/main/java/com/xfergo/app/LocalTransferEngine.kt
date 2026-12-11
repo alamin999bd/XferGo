@@ -237,8 +237,7 @@ object LocalTransferEngine {
         val transferStartedAtNanos = System.nanoTime()
         for (entry in entries) {
             var fileReceived = 0L
-            val safeName = entry.name.substringAfterLast('/').substringAfterLast('\\')
-                .replace(Regex("[^A-Za-z0-9._ -]"), "_").take(120).ifBlank { "received_file" }
+            val safeName = safeReceivedFileName(entry.name)
             var target = File(directory, safeName)
             var suffix = 1
             while (target.exists()) {
@@ -385,6 +384,32 @@ object LocalTransferEngine {
             }
         }.apply { name = "XferGo-Sender"; isDaemon = true }.start()
         return task
+    }
+
+    private fun safeReceivedFileName(original: String): String {
+        // Preserve valid Unicode letters (including Bangla) while blocking path traversal,
+        // control characters and filesystem-hostile separators.
+        val leafName = original.substringAfterLast('/').substringAfterLast('\\')
+        val normalized = java.text.Normalizer.normalize(leafName, java.text.Normalizer.Form.NFC)
+        val output = StringBuilder()
+        var codePointCount = 0
+        var index = 0
+        while (index < normalized.length && codePointCount < 120) {
+            val codePoint = normalized.codePointAt(index)
+            val type = Character.getType(codePoint)
+            val allowed = Character.isLetterOrDigit(codePoint) ||
+                type == Character.NON_SPACING_MARK.toInt() ||
+                type == Character.COMBINING_SPACING_MARK.toInt() ||
+                type == Character.ENCLOSING_MARK.toInt() ||
+                codePoint == '.'.code || codePoint == '_'.code ||
+                codePoint == '-'.code || codePoint == ' '.code ||
+                codePoint == '('.code || codePoint == ')'.code
+            output.appendCodePoint(if (allowed) codePoint else '_'.code)
+            index += Character.charCount(codePoint)
+            codePointCount++
+        }
+        val safe = output.toString().trim().trimStart('.').ifBlank { "received_file" }
+        return safe.takeIf { it != "." && it != ".." } ?: "received_file"
     }
 
     private fun taskCancelledMessage(error: Exception): Boolean =
