@@ -7,7 +7,7 @@ import org.junit.Test
 class ReceivePartialRetentionTest {
     @Test
     fun keepsPartialFilesWithinSevenDayResumeWindow() {
-        val now = 10_000_000L
+        val now = 1_800_000_000_000L
         val sixDaysAgo = now - 6L * 24L * 60L * 60L * 1000L
         assertFalse(isAbandonedReceivePartialExpired(sixDaysAgo, now))
     }
