@@ -11,12 +11,12 @@ import java.security.MessageDigest
 internal class DurableChunkWriter(
     private val partialFile: File,
     private val manifestStore: ResumeManifestStore,
-    private val manifest: ResumeManifest
+    initialManifest: ResumeManifest
 ) {
+    @Volatile private var currentManifest: ResumeManifest = initialManifest
     init {
-        require(partialFile.name == manifest.partialFileName) { "Partial file does not match manifest" }
-        require(partialFile.parentFile?.canonicalFile == partialFile.parentFile?.canonicalFile)
-        require(manifest.committedOffset in 0L..manifest.fileSize)
+        require(partialFile.name == currentManifest.partialFileName) { "Partial file does not match manifest" }
+        require(currentManifest.committedOffset in 0L..currentManifest.fileSize)
     }
 
     fun recoverAndVerify(): ByteArray {
@@ -35,9 +35,9 @@ internal class DurableChunkWriter(
     fun append(expectedOffset: Long, bytes: ByteArray, length: Int = bytes.size): ResumeManifest {
         require(length in 1..bytes.size) { "Invalid chunk length" }
         require(length <= CHUNK_SIZE) { "Chunk exceeds 1 MiB limit" }
-        val current = manifestStore.load(manifest.transferId)
+        val current = manifestStore.load(currentManifest.transferId)
             ?: error("Resume manifest is missing or invalid")
-        require(current == manifest) {
+        require(current == currentManifest) {
             "Resume manifest changed; reload the committed checkpoint before writing"
         }
         require(expectedOffset == current.committedOffset) { "Chunk offset does not match committed checkpoint" }
@@ -59,6 +59,7 @@ internal class DurableChunkWriter(
             updatedAtMillis = System.currentTimeMillis()
         )
         manifestStore.save(updated)
+        currentManifest = updated
         return updated
     }
 
