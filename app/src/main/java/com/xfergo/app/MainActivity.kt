@@ -126,6 +126,11 @@ private fun SendScreen(files: List<PickedFile>, onBack: () -> Unit, onFilesPicke
     var sendTask by remember { mutableStateOf<LocalTransferEngine.TransferTask?>(null) }
     var progress by remember { mutableFloatStateOf(0f) }
     var progressText by remember { mutableStateOf("") }
+    var nearbyPeers by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+    var discoveryStatus by remember { mutableStateOf("Nearby search is off.") }
+    var discovering by remember { mutableStateOf(false) }
+    val peerDiscovery = remember { NsdPeerDiscovery(context) }
+    DisposableEffect(peerDiscovery) { onDispose { peerDiscovery.close() } }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         val selected = uris.mapNotNull { uri ->
@@ -162,6 +167,47 @@ private fun SendScreen(files: List<PickedFile>, onBack: () -> Unit, onFilesPicke
                 }
             }
             OutlinedButton(onClick = { onFilesPicked(emptyList()) }, modifier = Modifier.fillMaxWidth(), enabled = !sending) { Text("Clear selection") }
+        }
+        OutlinedButton(
+            onClick = {
+                if (discovering) {
+                    peerDiscovery.stopDiscovery()
+                    discovering = false
+                    discoveryStatus = "Nearby search stopped."
+                } else {
+                    nearbyPeers = emptyList()
+                    discovering = true
+                    peerDiscovery.discover(
+                        onPeer = { name, host -> MainHandler.post {
+                            val updated = (nearbyPeers + (name to host)).distinctBy { it.second }
+                            nearbyPeers = updated
+                            discoveryStatus = "Found ${updated.size} nearby device(s)."
+                        } },
+                        onStatus = { message -> MainHandler.post {
+                            discoveryStatus = message
+                            if (message.startsWith("Nearby search failed") || message.startsWith("Nearby search could not")) discovering = false
+                        } }
+                    )
+                }
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) { Text(if (discovering) "Stop nearby search" else "Find nearby devices") }
+        Text(discoveryStatus, color = Muted, fontSize = 12.sp)
+        nearbyPeers.forEach { peer ->
+            Card(onClick = {
+                receiverIp = peer.second
+                peerDiscovery.stopDiscovery()
+                discovering = false
+                discoveryStatus = "Selected ${peer.first}. Enter the receiver PIN."
+            }, colors = CardDefaults.cardColors(containerColor = Panel)) {
+                Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(peer.first, color = Color.White, fontWeight = FontWeight.SemiBold)
+                        Text(peer.second, color = Muted, fontSize = 12.sp)
+                    }
+                    Text("Select", color = Cyan)
+                }
+            }
         }
         OutlinedTextField(
             value = receiverIp, onValueChange = { receiverIp = it.trim() }, modifier = Modifier.fillMaxWidth(),
@@ -220,6 +266,7 @@ private fun ReceiveScreen(onBack: () -> Unit) {
 
     DisposableEffect(pin) {
         var server: ServerSocket? = null
+        val nearbyDiscovery = NsdPeerDiscovery(appContext)
         try {
             server = LocalTransferEngine.startReceiver(
                 context = appContext,
@@ -240,12 +287,13 @@ private fun ReceiveScreen(onBack: () -> Unit) {
                     status = "Receiver stopped: $message"
                 } }
             )
+            nearbyDiscovery.advertise(LocalTransferEngine.DEFAULT_PORT) { message -> MainHandler.post { status = message } }
             status = "Waiting for a sender…"
         } catch (e: Exception) {
             serverError = e.message ?: "Could not start receiver"
             status = "Could not start receiver."
         }
-        onDispose { runCatching { server?.close() } }
+        onDispose { nearbyDiscovery.close(); runCatching { server?.close() } }
     }
 
     if (incoming != null) {
@@ -285,7 +333,7 @@ private fun ReceiveScreen(onBack: () -> Unit) {
             received.forEach { file -> Text("✓ ${file.name}", color = Color.White, fontSize = 13.sp) }
             Text("Saved in XferGo's app storage under Received.", color = Muted, fontSize = 12.sp)
         }
-        Text("Keep this screen open while receiving. Senders are handled one at a time; the next sender can connect after the current session ends. Transfer is not encrypted yet.", color = Muted, fontSize = 12.sp)
+        Text("Keep this screen open while receiving. Nearby discovery works on the same Wi-Fi/hotspot; manual IP entry remains available. Senders are handled one at a time. Transfer is not encrypted yet.", color = Muted, fontSize = 12.sp)
     }
 }
 
