@@ -18,6 +18,7 @@ Last updated: 2026-12-11
 - [x] Six-digit pairing PIN and explicit receiver approval.
 - [x] 64 KiB streaming blocks and transfer progress.
 - [x] Sender cancellation by closing the active socket.
+- [x] Receiver-side cancellation: closes the active accepted connection, resolves any pending approval as declined, removes an incomplete file, and keeps the listening socket available for the next sender. Receiver task also closes the listener and active connection when the screen is disposed.
 - [x] SHA-256 per-file integrity verification; corrupt/partial files are deleted.
 - [x] Receiver remains available for sequential sender sessions while Receive screen is open.
 - [x] Local transfer history (up to 200 metadata records).
