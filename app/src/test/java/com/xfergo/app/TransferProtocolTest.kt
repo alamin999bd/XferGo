@@ -89,6 +89,27 @@ class TransferProtocolTest {
     }
 
     @Test
+    fun rejectsResumeCapabilityWithoutChunkedTransfer() {
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            TransferProtocol.writeVersionedHeader(
+                DataOutputStream(ByteArrayOutputStream()),
+                1,
+                TransferProtocol.RESUME_HANDSHAKE_CAPABILITY,
+                maxFiles = 100
+            )
+        }
+        val stream = input {
+            it.writeInt(TransferProtocol.NEGOTIATION_MARKER)
+            it.writeShort(TransferProtocol.CURRENT_VERSION)
+            it.writeInt(TransferProtocol.RESUME_HANDSHAKE_CAPABILITY)
+            it.writeInt(1)
+        }
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            TransferProtocol.readHeader(stream, 100)
+        }
+    }
+
+    @Test
     fun rejectsVersionedFileCountOutsideBounds() {
         val stream = input {
             it.writeInt(TransferProtocol.NEGOTIATION_MARKER)
