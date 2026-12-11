@@ -34,7 +34,8 @@ class ReceiverResumeCoordinatorTest {
             committedOffset = 3L,
             receiverFingerprint = fingerprint,
             partialFileName = partialName,
-            updatedAtMillis = System.currentTimeMillis()
+            updatedAtMillis = System.currentTimeMillis(),
+            sourceSha256Hex = "cd".repeat(32)
         )
         val store = ResumeManifestStore(metadata).apply { save(manifest) }
         val request = ResumeHandshake.Request(
@@ -84,6 +85,17 @@ class ReceiverResumeCoordinatorTest {
         val f = fixture()
         val changed = f.request.copy(files = listOf(
             f.request.files[0].copy(size = 21L)
+        ))
+        assertEquals(
+            ResumeHandshake.Decision.REJECT,
+            f.coordinator.inspect(changed).response.decision
+        )
+    }
+
+    @Test fun rejectsChangedSourceContentDigest() {
+        val f = fixture()
+        val changed = f.request.copy(files = listOf(
+            f.request.files[0].copy(sha256Hex = "ef".repeat(32))
         ))
         assertEquals(
             ResumeHandshake.Decision.REJECT,
