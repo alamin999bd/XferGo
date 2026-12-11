@@ -13,6 +13,7 @@ A successful CI run is not evidence that two devices can transfer files successf
 - [x] Build #138: initial resume manifest unit tests pass (save/load, invalid offset, unsafe filename, expiry and deletion).
 - [x] Build #143: adversarial manifest tests pass (canonical UUID, malformed partial filename UUID, truncated metadata cleanup and record cap).
 - [ ] Resume manifest writes remain atomic under interrupted-write testing; malformed/truncated manifests are rejected and discarded.
+- [ ] Protocol header tests pass for legacy count boundaries, version-2 header parsing, invalid header marker, unsupported version, unknown capability flags and invalid file-count bounds.
 
 ## B. Single-device checks (Samsung Galaxy M12, Android 13)
 
