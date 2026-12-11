@@ -8,6 +8,7 @@ import java.io.BufferedOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
+import java.io.EOFException
 import java.net.Socket
 import javax.net.ssl.SSLServerSocket
 import javax.net.ssl.SSLSocket
@@ -209,6 +210,10 @@ object LocalTransferEngine {
         // Parse and validate the complete version/count header before consuming a QR nonce.
         // This keeps a malformed or unsupported protocol probe from burning a valid QR session.
         val protocolHeader = TransferProtocol.readHeader(input, MAX_FILES)
+        if (!protocolHeader.isLegacy) {
+            output.writeByte(TransferProtocol.VERSIONED_HEADER_ACK)
+            output.flush()
+        }
         if (usesQrPairing) {
             require(qrNonceConsumed.compareAndSet(false, true)) { "Pairing QR has already been used. Refresh the QR code." }
         }
@@ -347,28 +352,59 @@ object LocalTransferEngine {
                 }
                 task.checkActive()
                 require(receiverFingerprint.isNotBlank()) { "Receiver certificate fingerprint is required" }
-                val rawSocket = Socket()
-                task.attach(rawSocket)
-                rawSocket.connect(InetSocketAddress(host, port), 10_000)
-                val connection = TlsIdentity.pinnedClientContext(receiverFingerprint)
-                    .socketFactory.createSocket(rawSocket, host, port, true) as SSLSocket
-                task.attach(connection)
-                connection.use { tlsConnection ->
-                    tlsConnection.soTimeout = 60_000
-                    tlsConnection.startHandshake()
+                fun connectPinned(): SSLSocket {
+                    val rawSocket = Socket()
+                    task.attach(rawSocket)
+                    rawSocket.connect(InetSocketAddress(host, port), 10_000)
+                    val tls = TlsIdentity.pinnedClientContext(receiverFingerprint)
+                        .socketFactory.createSocket(rawSocket, host, port, true) as SSLSocket
+                    task.attach(tls)
+                    tls.soTimeout = 60_000
+                    tls.startHandshake()
                     task.checkActive()
-                    val output = DataOutputStream(BufferedOutputStream(tlsConnection.getOutputStream()))
-                    val input = DataInputStream(BufferedInputStream(tlsConnection.getInputStream()))
+                    return tls
+                }
+
+                var tlsConnection = connectPinned()
+                var output: DataOutputStream
+                var input: DataInputStream
+                try {
+                    output = DataOutputStream(BufferedOutputStream(tlsConnection.getOutputStream()))
+                    input = DataInputStream(BufferedInputStream(tlsConnection.getInputStream()))
                     output.writeInt(MAGIC)
                     output.writeUTF(pairingNonce.orEmpty())
                     output.writeUTF(pin)
-                    output.writeInt(sources.size)
-                    sources.forEach { task.checkActive(); output.writeUTF(it.name); output.writeLong(it.size) }
+                    TransferProtocol.writeVersionedHeader(output, sources.size, maxFiles = MAX_FILES)
                     output.flush()
+                    val acknowledgement = input.readUnsignedByte()
+                    require(acknowledgement == TransferProtocol.VERSIONED_HEADER_ACK) { "Receiver returned an invalid protocol acknowledgement" }
+                } catch (legacyPeer: EOFException) {
+                    // Retry only when a peer closes before acknowledging the versioned header.
+                    // A fresh TLS handshake must validate the exact same pinned certificate.
+                    runCatching { tlsConnection.close() }
                     task.checkActive()
-                    val receiverAccepted = input.readBoolean()
+                    tlsConnection = connectPinned()
+                    output = DataOutputStream(BufferedOutputStream(tlsConnection.getOutputStream()))
+                    input = DataInputStream(BufferedInputStream(tlsConnection.getInputStream()))
+                    output.writeInt(MAGIC)
+                    // A legacy receiver may already have consumed the one-time QR nonce.
+                    // Retry uses manual pairing, still requiring this PIN and pinned TLS identity.
+                    output.writeUTF("")
+                    output.writeUTF(pin)
+                    output.writeInt(sources.size)
+                    output.flush()
+                }
+
+                tlsConnection.use { activeConnection ->
+                    task.attach(activeConnection)
+                    val metadataOutput = output
+                    val responseInput = input
+                    sources.forEach { task.checkActive(); metadataOutput.writeUTF(it.name); metadataOutput.writeLong(it.size) }
+                    metadataOutput.flush()
+                    task.checkActive()
+                    val receiverAccepted = responseInput.readBoolean()
                     if (!receiverAccepted) {
-                        val reason = runCatching { input.readUTF() }.getOrDefault("Receiver declined the transfer")
+                        val reason = runCatching { responseInput.readUTF() }.getOrDefault("Receiver declined the transfer")
                         error(reason)
                     }
 
@@ -378,8 +414,7 @@ object LocalTransferEngine {
                     val buffer = ByteArray(BUFFER_SIZE)
                     for (source in sources) {
                         task.checkActive()
-                        val stream = resolver.openInputStream(source.uri)
-                            ?: error("Cannot open " + source.name)
+                        val stream = resolver.openInputStream(source.uri) ?: error("Cannot open " + source.name)
                         val digest = MessageDigest.getInstance("SHA-256")
                         stream.use { fileIn ->
                             var remaining = source.size
@@ -388,25 +423,22 @@ object LocalTransferEngine {
                                 task.awaitIfPaused()
                                 val read = fileIn.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
                                 require(read > 0) { "Could not read " + source.name }
-                                output.write(buffer, 0, read)
+                                metadataOutput.write(buffer, 0, read)
                                 digest.update(buffer, 0, read)
                                 remaining -= read
                                 sent += read
                                 val elapsedNanos = (System.nanoTime() - transferStartedAtNanos).coerceAtLeast(1L)
                                 val speedBytesPerSecond = ((sent.toDouble() * 1_000_000_000.0) / elapsedNanos.toDouble()).toLong().coerceAtLeast(0L)
                                 val remainingBytes = (total - sent).coerceAtLeast(0L)
-                                val etaSeconds = if (speedBytesPerSecond > 0L) {
-                                    remainingBytes / speedBytesPerSecond + if (remainingBytes % speedBytesPerSecond > 0L) 1L else 0L
-                                } else 0L
+                                val etaSeconds = if (speedBytesPerSecond > 0L) remainingBytes / speedBytesPerSecond + if (remainingBytes % speedBytesPerSecond > 0L) 1L else 0L else 0L
                                 onProgress(sent, total, speedBytesPerSecond, etaSeconds)
                             }
                         }
                         task.checkActive()
-                        output.write(digest.digest())
+                        metadataOutput.write(digest.digest())
                     }
-                    output.flush()
-                }
-                task.checkActive()
+                    metadataOutput.flush()
+                }                task.checkActive()
                 onComplete()
             } catch (e: Exception) {
                 // Close whichever raw/TLS socket is still attached, including failures during TLS wrapping.
