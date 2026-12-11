@@ -357,7 +357,7 @@ private fun SendScreen(files: List<PickedFile>, onBack: () -> Unit, onFilesPicke
                                         )
                                     }
                                 },
-                                enabled = !sending && pin.length == 6,
+                                enabled = !sending,
                                 colors = ButtonDefaults.buttonColors(containerColor = Cyan)
                             ) { Text("Resume", color = MaterialTheme.colorScheme.onPrimary) }
                             TextButton(
