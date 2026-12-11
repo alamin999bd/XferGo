@@ -136,7 +136,7 @@ class ResumeManifestStore(
     } ?: emptyList()
 
     private fun isUuid(value: String): Boolean =
-        runCatching { UUID.fromString(value).toString() == value.lowercase() }.getOrDefault(false)
+        value == value.lowercase() && runCatching { UUID.fromString(value).toString() == value }.getOrDefault(false)
 
     companion object {
         private const val MAGIC = 0x58465231
