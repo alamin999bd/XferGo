@@ -8,7 +8,6 @@ import java.io.BufferedOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
-import java.net.ServerSocket
 import java.net.Socket
 import javax.net.ssl.SSLServerSocket
 import javax.net.ssl.SSLSocket
@@ -16,6 +15,7 @@ import java.net.InetSocketAddress
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import java.security.MessageDigest
 
 /**
@@ -93,6 +93,28 @@ object LocalTransferEngine {
         }
     }
 
+    class ReceiverTask internal constructor(private val listener: SSLServerSocket) {
+        private val activeSocket = AtomicReference<SSLSocket?>(null)
+        private val activeApproval = AtomicReference<((Boolean) -> Unit)?>(null)
+        private val currentCancelled = AtomicBoolean(false)
+
+        fun cancelCurrentTransfer() {
+            currentCancelled.set(true)
+            activeApproval.getAndSet(null)?.invoke(false)
+            runCatching { activeSocket.get()?.close() }
+        }
+
+        fun stop() {
+            cancelCurrentTransfer()
+            runCatching { listener.close() }
+        }
+
+        internal fun attach(socket: SSLSocket) { activeSocket.set(socket) }
+        internal fun detach(socket: SSLSocket) { activeSocket.compareAndSet(socket, null) }
+        internal fun setApproval(action: ((Boolean) -> Unit)?) { activeApproval.set(action) }
+        internal fun wasCancelled(): Boolean = currentCancelled.getAndSet(false)
+    }
+
     fun startReceiver(
         context: Context,
         pin: String,
@@ -103,12 +125,13 @@ object LocalTransferEngine {
         port: Int = DEFAULT_PORT,
         expectedQrNonce: String? = null,
         expectedQrExpiryEpochSeconds: Long? = null
-    ): ServerSocket {
+    ): ReceiverTask {
         require(pin.length == 6 && pin.all { it.isDigit() }) { "PIN must be 6 digits" }
         require((expectedQrNonce == null) == (expectedQrExpiryEpochSeconds == null)) { "QR nonce and expiry must be supplied together" }
         val qrNonceConsumed = AtomicBoolean(false)
         val pinAttemptLimiter = PinAttemptLimiter()
         val server = TlsIdentity.serverContext(context).serverSocketFactory.createServerSocket(port) as SSLServerSocket
+        val receiverTask = ReceiverTask(server)
         Thread {
             server.use { listener ->
                 while (!listener.isClosed) {
@@ -120,21 +143,27 @@ object LocalTransferEngine {
                         }
                         break
                     }
+                    receiverTask.attach(accepted)
                     accepted.use { socket ->
                         try {
                             socket.soTimeout = 60_000
                             socket.startHandshake()
-                            receiveOne(context.applicationContext, socket, pin, onRequest, onComplete, onReceiveProgress, expectedQrNonce, expectedQrExpiryEpochSeconds, qrNonceConsumed, pinAttemptLimiter)
+                            receiveOne(context.applicationContext, socket, pin, onRequest, onComplete, onReceiveProgress, expectedQrNonce, expectedQrExpiryEpochSeconds, qrNonceConsumed, pinAttemptLimiter, receiverTask)
                         } catch (e: Exception) {
-                            if (!listener.isClosed) {
+                            if (!listener.isClosed && !receiverTask.wasCancelled()) {
                                 onError("Connection failed: ${e.message ?: "Receive failed"}. Receiver is still listening.")
+                            } else {
+                                receiverTask.wasCancelled()
                             }
+                        } finally {
+                            receiverTask.setApproval(null)
+                            receiverTask.detach(socket)
                         }
                     }
                 }
             }
         }.apply { name = "XferGo-Receiver"; isDaemon = true }.start()
-        return server
+        return receiverTask
     }
 
     private fun receiveOne(
@@ -147,7 +176,8 @@ object LocalTransferEngine {
         expectedQrNonce: String?,
         expectedQrExpiryEpochSeconds: Long?,
         qrNonceConsumed: AtomicBoolean,
-        pinAttemptLimiter: PinAttemptLimiter
+        pinAttemptLimiter: PinAttemptLimiter,
+        receiverTask: ReceiverTask
     ) {
         val input = DataInputStream(BufferedInputStream(socket.getInputStream()))
         val output = DataOutputStream(BufferedOutputStream(socket.getOutputStream()))
@@ -175,8 +205,10 @@ object LocalTransferEngine {
         }
 
         val approval = CompletableFuture<Boolean>()
+        receiverTask.setApproval { accepted -> approval.complete(accepted) }
         onRequest(entries) { accepted -> approval.complete(accepted) }
         val accepted = approval.get(60, TimeUnit.SECONDS)
+        receiverTask.setApproval(null)
         output.writeBoolean(accepted)
         output.flush()
         if (!accepted) return
