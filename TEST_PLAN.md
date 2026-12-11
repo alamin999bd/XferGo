@@ -14,14 +14,15 @@ A successful CI run is not evidence that two devices can transfer files successf
 - [x] Build #143: adversarial manifest tests pass (canonical UUID, malformed partial filename UUID, truncated metadata cleanup and record cap).
 - [x] Build #163: immutable source staging tests pass (exact byte/hash, short/long source rejection, cache quota and cancellation cleanup); Debug APK and Source ZIP uploaded.
 - [x] Build #167: durable chunk writer tests pass (sequential 1 MiB-bounded checkpoints, strict offsets, fsync-before-manifest, uncommitted-tail truncation and committed-prefix hash); Debug APK and Source ZIP uploaded.
-- [ ] Resume manifest writes remain atomic under interrupted-write testing; malformed/truncated manifests are rejected and discarded.
-- [ ] Network protocol must be integrated with the chunk checkpoint writer; current chunk writer is isolated and does not yet enable resumable transfers.
-- [ ] Protocol header tests pass for legacy count boundaries, version-2 header parsing, invalid header marker, unsupported version, unknown capability flags and invalid file-count bounds.
-- [ ] Versioned sender receives the explicit receiver ACK before metadata is sent.
-- [ ] Older receiver compatibility fallback occurs only after pre-ACK EOF and a fresh TLS handshake with the same pinned certificate.
-- [ ] TLS/fingerprint failures never trigger legacy fallback.
+- [x] Resume manifest format v2 stores the full source SHA-256 identity; malformed/truncated metadata and invalid source digests are rejected and discarded by unit tests.
+- [x] Network protocol is integrated with the chunk checkpoint writer and reconnect handshake; this is no longer isolated groundwork.
+- [x] Protocol header unit tests cover legacy count boundaries, version-2 parsing, unsupported version, unknown capability flags, resume-capability dependency and invalid file-count bounds.
+- [x] Versioned sender waits for the explicit receiver ACK before metadata and resume handshake.
+- [x] Sender has a same-pinned-certificate legacy fallback only on pre-ACK EOF; the fallback path does not send resume frames.
+- [x] Resume sender re-verifies staged file sizes and SHA-256 before reconnect; receiver validates transfer ID, TLS fingerprint, file index/name/size/digest and committed offset.
+- [ ] Fault-injection tests for interrupted atomic manifest replacement and process death between file finalization and next-file checkpoint.
 - [ ] QR-based first attempt followed by legacy retry succeeds with PIN and pinned identity; replayed/expired QR remains rejected on the first attempt.
-- [ ] Verify sender/receiver protocol v2 interoperability on two physical Android devices and with an older installed receiver APK.
+- [ ] Verify sender/receiver protocol v2 and durable-resume interoperability on two physical Android devices and with an older installed receiver APK.
 
 ## B. Single-device checks (Samsung Galaxy M12, Android 13)
 
@@ -47,9 +48,17 @@ Both devices must be on the same Wi-Fi network or one phone's hotspot.
 - [ ] Send several files in one batch.
 - [ ] Verify every received file opens and has the expected size/content.
 - [ ] Sender pause/resume continues the same active transfer.
+- [ ] Force a Wi-Fi/hotspot interruption during a large transfer; confirm the sender shows an Interrupted Transfer with Resume and Cancel.
+- [ ] Resume from a saved session on the same receiver and verify the sender continues from the committed offset, not byte zero.
+- [ ] Close/reopen the sender app, then resume using the saved staged source and current receiver PIN.
+- [ ] Restart the receiver app, then resume while its matching partial file and manifest are still within retention.
+- [ ] Change the selected/staged source content or digest and confirm resume is rejected.
+- [ ] Attempt resume against a different receiver TLS fingerprint and confirm it is rejected.
+- [ ] Cancel a saved interrupted session and confirm its sender manifest and staged copies are removed.
+- [ ] Interrupt between files in a multi-file batch and confirm completed files are not retransmitted when the next-file checkpoint exists.
 - [ ] Sender cancel stops the transfer; receiver-side cancel removes the incomplete file and keeps listening.
 - [ ] Retry restarts the selected files from the beginning.
-- [ ] Corrupted or interrupted partial files are not retained; verify hidden temporary `.part` files are deleted after a broken connection.
+- [ ] Interrupted `.part` files remain hidden and resumable only when their manifest/checkpoint is valid; invalid or hash-mismatched files must never appear as completed files.
 - [ ] A received file becomes visible under its final name only after the complete SHA-256 check succeeds.
 - [ ] On receiver startup, abandoned hidden `.part` files older than 24 hours are removed while recent temporary files are left untouched.
 - [ ] Five incorrect PIN attempts trigger the 60-second lockout.
