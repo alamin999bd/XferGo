@@ -1,18 +1,50 @@
 # XferGo
 
-XferGo is an Android file-sharing app planned around **offline-first transfers**, with optional online transfer features.
+XferGo is an Android-first file-sharing app built around offline, phone-to-phone transfers over the same Wi-Fi network or a phone hotspot.
 
-## Project principles
-- Offline phone-to-phone transfer must not require internet, an API key, or a cloud server.
-- Online transfer is optional and may require internet infrastructure (for example, a signaling/relay service).
-- Receiving files requires explicit user approval.
-- Never claim a transfer succeeded until the receiver verifies the completed file.
-- Keep the project buildable and document progress in `PROGRESS.md`.
+## Current capabilities
 
-## Planned phases
-1. App foundation and premium UI.
-2. Implement offline/online transfer and supporting features.
-3. Fix bugs, test on real devices, and produce a release APK.
+- Send multiple files through Android's document picker.
+- Share photos, videos, audio, documents, APKs, archives and other file types.
+- Discover nearby XferGo receivers using Android NSD/mDNS, with manual IP entry as a fallback.
+- Pair by scanning a short-lived QR code or by entering the receiver IP, six-digit PIN and TLS certificate fingerprint.
+- Require receiver approval before sending file data.
+- Encrypt the LAN connection with TLS and pin the receiver's SHA-256 certificate fingerprint.
+- Stream file data in bounded chunks and verify each completed file with SHA-256.
+- Show transfer progress, speed and estimated time remaining.
+- Cancel, pause and resume an active send; retry a failed/cancelled send from the beginning.
+- Cancel an incoming transfer while keeping the receiver available.
+- Browse, open, share, export and delete received files.
+- Keep a local transfer history.
 
-## Current status
-See [PROGRESS.md](PROGRESS.md). This repository contains the initial Android foundation; actual transfer functionality is not implemented yet.
+## Offline operation
+
+The LAN transfer path does not require internet, a cloud account, an API key or a hosted server. Both phones must be connected to the same Wi-Fi/hotspot network. The Receive screen must remain open, and the receiver must approve each incoming transfer.
+
+## Current limitations
+
+- Online/remote transfer over different networks is not implemented yet. It needs a signaling approach and possibly relay infrastructure; those services may have usage limits or costs.
+- The receiver handles one sender at a time (sequentially).
+- Retry restarts the selected files from the beginning; byte-offset resume after a broken connection is not implemented.
+- Group sending to multiple receivers simultaneously is not implemented.
+- Received files are stored in XferGo's app-specific external storage. Use the Received Files screen's Export action to copy them to a public folder.
+- Some non-ASCII filename characters are currently replaced during receive-side filename sanitization.
+- Actual two-device behavior, QR camera scanning, NSD discovery, hotspot compatibility, TLS mismatch handling and Android 13 file operations still need physical-device testing.
+
+## Build
+
+Requirements: JDK 17 and Gradle 8.9.
+
+```bash
+gradle assembleDebug
+```
+
+The GitHub Actions workflow builds the Debug APK and packages a source ZIP as separate artifacts. A successful CI build confirms compilation and packaging; it does not prove real-device interoperability.
+
+## Signing and release
+
+A distributable signed Release APK needs a stable XferGo-specific keystore. Never commit the keystore, passwords or private signing material to this repository. The release signing workflow will be enabled once signing secrets are safely configured.
+
+## Project status
+
+See [PROGRESS.md](PROGRESS.md) for the feature checklist, CI history and remaining work.
