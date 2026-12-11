@@ -18,7 +18,9 @@ object PairingQr {
         val host: String,
         val port: Int,
         val pin: String,
-        val fingerprint: String
+        val fingerprint: String,
+        val nonce: String = UUID.randomUUID().toString(),
+        val expiresAtEpochSeconds: Long = System.currentTimeMillis() / 1000L + VALIDITY_SECONDS
     )
 
     fun payload(session: Session, nowMillis: Long = System.currentTimeMillis()): String {
@@ -28,7 +30,8 @@ object PairingQr {
         require(session.fingerprint.matches(Regex("(?i)([0-9a-f]{2}:){31}[0-9a-f]{2}"))) {
             "Invalid TLS fingerprint"
         }
-        val expiresAt = nowMillis / 1000L + VALIDITY_SECONDS
+        require(runCatching { UUID.fromString(session.nonce) }.isSuccess) { "Invalid QR nonce" }
+        require(session.expiresAtEpochSeconds in (nowMillis / 1000L)..(nowMillis / 1000L + VALIDITY_SECONDS)) { "Invalid QR expiry" }
         return Uri.Builder()
             .scheme("xfergo")
             .authority("pair")
@@ -37,8 +40,8 @@ object PairingQr {
             .appendQueryParameter("port", session.port.toString())
             .appendQueryParameter("pin", session.pin)
             .appendQueryParameter("fp", session.fingerprint)
-            .appendQueryParameter("exp", expiresAt.toString())
-            .appendQueryParameter("nonce", UUID.randomUUID().toString())
+            .appendQueryParameter("exp", session.expiresAtEpochSeconds.toString())
+            .appendQueryParameter("nonce", session.nonce)
             .build()
             .toString()
     }
@@ -62,7 +65,7 @@ object PairingQr {
         require(expiresAt >= nowSeconds && expiresAt <= nowSeconds + VALIDITY_SECONDS) { "Pairing QR has expired or has an invalid lifetime" }
         val nonce = uri.getQueryParameter("nonce") ?: error("Missing QR nonce")
         require(runCatching { UUID.fromString(nonce) }.isSuccess) { "Invalid QR nonce" }
-        return Session(host, port, pin, fingerprint.uppercase())
+        return Session(host, port, pin, fingerprint.uppercase(), nonce, expiresAt)
     }
 
     fun createBitmap(content: String, size: Int = 720): Bitmap {
