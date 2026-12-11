@@ -13,6 +13,7 @@ Last updated: 2026-12-11
 ## Implemented
 - [x] Kotlin + Jetpack Compose foundation and dark-blue/cyan UI.
 - [x] Premium XferGo adaptive launcher icon (dark navy background, cyan transfer arrows and file mark).
+- [x] Persistent dark/light theme toggle on the Home screen; Send, Receive, History and Received Files use the selected theme.
 - [x] Home, Send, Receive, Transfer History and Received Files screens.
 - [x] Multi-file selection through Android document picker.
 - [x] LAN TCP transfer over Wi-Fi/hotspot, port 43821.
@@ -46,7 +47,7 @@ Last updated: 2026-12-11
 ## Remaining work
 - [x] Sequential group sending to up to 10 receivers.
 - [ ] Simultaneous multi-device receiving/sending remains unimplemented.
-- [ ] Light theme and an in-app dark/light theme switch.
+- [x] Light theme and persistent dark/light theme switch.
 - [ ] Online/remote transfer; architecture and provider requirements are documented in REMOTE_TRANSFER_PLAN.md. No provider or credentials are configured.
 - [ ] Byte-offset resume after a broken connection. Current pause/resume works only while the same connection remains alive; Retry starts from the beginning.
 - [ ] Physical-device verification: install/launch, QR camera scan, NSD discovery, hotspot compatibility, TLS fingerprint mismatch, correct/incorrect PIN, cancel, pause/resume, retry, large files and Received Files operations.
