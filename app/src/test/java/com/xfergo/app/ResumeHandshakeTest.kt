@@ -40,6 +40,28 @@ class ResumeHandshakeTest {
     }
 
     @Test
+    fun roundTripsAlreadyCompletedDecision() {
+        val response = ResumeHandshake.Response(
+            ResumeHandshake.Decision.COMPLETE, request.transferId, request.files.size, 0L
+        )
+        val bytes = ByteArrayOutputStream()
+        ResumeHandshake.writeResponse(DataOutputStream(bytes), response, request)
+        assertEquals(response, ResumeHandshake.readResponse(
+            DataInputStream(ByteArrayInputStream(bytes.toByteArray())), request
+        ))
+    }
+
+    @Test
+    fun rejectsCompletedDecisionBeforeAllFiles() {
+        val response = ResumeHandshake.Response(
+            ResumeHandshake.Decision.COMPLETE, request.transferId, request.files.size - 1, 0L
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            ResumeHandshake.writeResponse(DataOutputStream(ByteArrayOutputStream()), response, request)
+        }
+    }
+
+    @Test
     fun acceptsStartNewDecision() {
         val response = ResumeHandshake.Response(
             ResumeHandshake.Decision.START_NEW, request.transferId, 0, 0L
