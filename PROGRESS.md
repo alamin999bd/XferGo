@@ -27,7 +27,7 @@ Last updated: 2026-12-11
 - [x] Keep receiver listening for additional sender sessions after each connection ends.
 - [x] Add sender-side cancellation with active socket closure and chunk-boundary checks. Retry/resume and transfer history remain pending.
 - [x] Add per-file SHA-256 integrity verification; receiver deletes a file whose checksum does not match.
-- [ ] Add encrypted transport before production use.
+- [ ] Integrate TLS sockets into the sender/receiver protocol and require fingerprint verification before production use.\n- [x] Add TLS identity foundation: RSA-2048 key pair stored in Android Keystore, SHA-256 certificate fingerprint, and strict fingerprint-pinned client trust manager (not yet wired into file transfer).
 - [ ] Add QR pairing (not implemented yet).
 - [x] Add same-network nearby device discovery using Android NSD/mDNS; manual IP entry remains available as fallback.
 - [x] Improve NSD resolution so multiple nearby devices can be resolved concurrently rather than silently ignoring all but one while a lookup is pending.
@@ -40,7 +40,7 @@ Last updated: 2026-12-11
 - Both phones must be on the same Wi-Fi or hotspot network for this LAN stage.
 - Sender enters the receiver's displayed IP address and six-digit PIN.
 - Receiver must keep the Receive screen open and explicitly approve the incoming file list.
-- The initial TCP transport is not encrypted. The PIN authenticates the session but does not encrypt file contents. Do not use it for sensitive files on untrusted networks; encryption is required before production use.
+- Current file-transfer sockets are still plain TCP. A TLS identity helper has been added, but it is not yet connected to the transfer engine; the PIN and file contents therefore remain unencrypted until TLS socket integration and fingerprint exchange are completed. Do not use the current transfer protocol for sensitive files on untrusted networks.
 - Files are streamed in 64 KiB blocks and stored in the app's private external-files Received folder.
 - The receiver now loops and accepts subsequent sender sessions sequentially while the Receive screen remains open. The sender now exposes a Cancel transfer action; it closes the active socket and checks cancellation between streamed chunks. Nearby discovery is implemented with Android NSD/mDNS: a receiving device advertises its TCP service, and a sender can discover and select its host address. This does not bypass the six-digit PIN or receiver approval. QR pairing and retry/resume are not implemented. Transfer history now stores file metadata and outcomes locally (up to 200 entries), without storing file contents.
 - IP discovery may not work on every hotspot/router configuration; manual IP entry is supported on the sender.
@@ -64,3 +64,4 @@ Last updated: 2026-12-11
 ## Latest implementation update
 - Reviewed the Send/Receive integration and NSD discovery implementation. Confirmed the main-thread handler exists and the receiver advertises the same port used by the TCP listener. Improved discovery to resolve multiple services concurrently and clear pending lookups when services disappear or discovery stops. Build verification for this correction is pending.
 - Added `NsdPeerDiscovery.kt` and wired receiver advertising plus sender-side nearby-device search/selection. This is code-level implementation only; discovery across real phones/hotspots still needs device testing. The transfer protocol remains unencrypted, so this is not yet a production-ready release.
+\n## TLS implementation work (in progress)\n- Commit `8abf2b2e89a4ea31b889d6452b65d58b46a1bc07` adds `TlsIdentity.kt`: creates a device-local RSA-2048 identity in Android Keystore, exposes a SHA-256 certificate fingerprint, creates a server TLS context, and creates a client TLS context that accepts only the exact expected certificate fingerprint.\n- This is security groundwork only. The current transfer engine still uses `Socket`/`ServerSocket`; next work must integrate `SSLServerSocket`/`SSLSocket`, display the receiver fingerprint, require the sender to verify it, and then move PIN exchange and file bytes inside TLS. Build verification is pending.\n
