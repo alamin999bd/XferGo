@@ -218,7 +218,7 @@ object LocalTransferEngine {
         pin: String,
         receiverFingerprint: String,
         uris: List<Uri>,
-        onProgress: (Long, Long) -> Unit,
+        onProgress: (Long, Long, Long, Long) -> Unit,
         onComplete: () -> Unit,
         onError: (String) -> Unit,
         port: Int = DEFAULT_PORT,
@@ -272,6 +272,7 @@ object LocalTransferEngine {
 
                     val total = sources.sumOf { it.size }
                     var sent = 0L
+                    val transferStartedAtNanos = System.nanoTime()
                     val buffer = ByteArray(BUFFER_SIZE)
                     for (source in sources) {
                         task.checkActive()
@@ -288,7 +289,11 @@ object LocalTransferEngine {
                                 digest.update(buffer, 0, read)
                                 remaining -= read
                                 sent += read
-                                onProgress(sent, total)
+                                val elapsedNanos = (System.nanoTime() - transferStartedAtNanos).coerceAtLeast(1L)
+                                val speedBytesPerSecond = (sent * 1_000_000_000L / elapsedNanos).coerceAtLeast(0L)
+                                val remainingBytes = (total - sent).coerceAtLeast(0L)
+                                val etaSeconds = if (speedBytesPerSecond > 0L) remainingBytes / speedBytesPerSecond else 0L
+                                onProgress(sent, total, speedBytesPerSecond, etaSeconds)
                             }
                         }
                         task.checkActive()
