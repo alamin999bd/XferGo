@@ -35,7 +35,7 @@ Last updated: 2026-12-11
 - [x] Stable Release signing configuration and manual signed-release workflow prepared; requires four repository Actions secrets.
 - [x] Receive-side filename sanitization now preserves Unicode letters/marks (including Bangla), normalizes names to NFC, and still blocks path separators/control characters and leading-dot traversal names.
 - [x] Receiver checks available storage before accepting transfer payloads and returns a clear insufficient-space reason to the sender; aggregate file-size overflow is rejected safely. Builds #122–#124 succeeded; low-storage behavior still needs device validation.
-- [x] Receiver writes each incoming file to a unique hidden temporary file, flushes it to disk, verifies SHA-256, then renames it to the final filename. Interrupted or invalid files are deleted and never appear as completed files.
+- [x] Receiver writes each incoming file to a unique hidden temporary file, flushes it to disk, verifies SHA-256, then renames it to the final filename. Interrupted or invalid files are deleted during normal error handling; abandoned `.part` files older than 24 hours are cleaned when the receiver starts.
 
 ## Automated CI verification
 - Builds #81 and #82 succeeded after receiver-side cancellation fixes.
