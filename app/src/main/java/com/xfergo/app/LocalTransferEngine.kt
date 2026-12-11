@@ -204,7 +204,6 @@ object LocalTransferEngine {
             val accepted = approval.await(60, TimeUnit.SECONDS)
             receiverTask.setApproval(null)
             // Keep the decision local for the storage/acceptance preflight below.
-            require(accepted || !receiverTask.wasCancelled()) { "Transfer cancelled by receiver" }
             receiverApprovalAccepted = accepted
         } finally {
             receiverTask.setApproval(null)
