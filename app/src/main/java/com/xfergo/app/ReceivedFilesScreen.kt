@@ -3,7 +3,11 @@ package com.xfergo.app
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
 import android.os.StatFs
+import android.content.ContentValues
+import android.provider.MediaStore
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -28,6 +32,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
@@ -38,6 +45,8 @@ fun ReceivedFilesScreen(context: Context, onBack: () -> Unit) {
     var files by remember { mutableStateOf<List<File>>(emptyList()) }
     var pendingDelete by remember { mutableStateOf<File?>(null) }
     var exportSource by remember { mutableStateOf<File?>(null) }
+    var savingFilePath by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
 
     fun refresh() {
         files = directory.listFiles()?.filter { it.isFile }?.sortedByDescending { it.lastModified() } ?: emptyList()
@@ -131,6 +140,36 @@ fun ReceivedFilesScreen(context: Context, onBack: () -> Unit) {
                                     TextButton(onClick = { exportSource = file; exportLauncher.launch(file.name) }) {
                                         Icon(Icons.Default.Download, null); Text(" Export")
                                     }
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                                    TextButton(
+                                        enabled = savingFilePath == null,
+                                        onClick = {
+                                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                                savingFilePath = file.absolutePath
+                                                scope.launch {
+                                                    val result = withContext(Dispatchers.IO) {
+                                                        runCatching { saveReceivedFileToDownloads(context, file) }
+                                                    }
+                                                    withContext(Dispatchers.Main) {
+                                                        if (result.isSuccess) {
+                                                            Toast.makeText(context, "Saved to Downloads/XferGo", Toast.LENGTH_SHORT).show()
+                                                        } else {
+                                                            Toast.makeText(context, "Save failed: ${result.exceptionOrNull()?.message}", Toast.LENGTH_LONG).show()
+                                                        }
+                                                        savingFilePath = null
+                                                        refresh()
+                                                    }
+                                                }
+                                            } else {
+                                                exportSource = file
+                                                exportLauncher.launch(file.name)
+                                            }
+                                        }
+                                    ) {
+                                        Icon(Icons.Default.Download, null)
+                                        Text(if (savingFilePath == file.absolutePath) " Saving…" else " Save to Downloads")
+                                    }
                                     Spacer(Modifier.weight(1f))
                                     IconButton(onClick = { pendingDelete = file }) {
                                         Icon(Icons.Default.Delete, "Delete", tint = Color(0xFFFF8D8D))
@@ -143,6 +182,30 @@ fun ReceivedFilesScreen(context: Context, onBack: () -> Unit) {
             }
             Text("Files remain in XferGo app storage until you export or delete them.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
         }
+    }
+}
+
+private fun saveReceivedFileToDownloads(context: Context, file: File): Uri {
+    require(file.isFile) { "Received file no longer exists" }
+    val values = ContentValues().apply {
+        put(MediaStore.MediaColumns.DISPLAY_NAME, file.name)
+        put(MediaStore.MediaColumns.MIME_TYPE, receivedMimeType(file.name))
+        put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/XferGo")
+        put(MediaStore.MediaColumns.IS_PENDING, 1)
+    }
+    val resolver = context.contentResolver
+    val destination = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+        ?: error("Could not create Downloads item")
+    try {
+        resolver.openOutputStream(destination, "w")?.use { output ->
+            file.inputStream().buffered().use { input -> input.copyTo(output) }
+        } ?: error("Could not open Downloads destination")
+        val ready = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+        resolver.update(destination, ready, null, null)
+        return destination
+    } catch (error: Exception) {
+        runCatching { resolver.delete(destination, null, null) }
+        throw error
     }
 }
 
