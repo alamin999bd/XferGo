@@ -266,24 +266,30 @@ object LocalTransferEngine {
                 suffix++
             }
             val digest = MessageDigest.getInstance("SHA-256")
+            val temporaryFile = File(directory, ".xfergo-" + java.util.UUID.randomUUID().toString() + ".part")
+            require(temporaryFile.createNewFile()) { "Could not create temporary receive file" }
             try {
-                target.outputStream().buffered(BUFFER_SIZE).use { fileOut ->
-                    var remaining = entry.size
-                    while (remaining > 0) {
-                        val read = input.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
-                        require(read > 0) { "Connection ended before file completed" }
-                        fileOut.write(buffer, 0, read)
-                        digest.update(buffer, 0, read)
-                        remaining -= read
-                        fileReceived += read
-                        totalReceived += read
-                        val elapsedNanos = (System.nanoTime() - transferStartedAtNanos).coerceAtLeast(1L)
-                        val speedBytesPerSecond = ((totalReceived.toDouble() * 1_000_000_000.0) / elapsedNanos.toDouble()).toLong().coerceAtLeast(0L)
-                        val remainingBytes = (totalBytes - totalReceived).coerceAtLeast(0L)
-                        val etaSeconds = if (speedBytesPerSecond > 0L) {
-                            remainingBytes / speedBytesPerSecond + if (remainingBytes % speedBytesPerSecond > 0L) 1L else 0L
-                        } else 0L
-                        onReceiveProgress(entry.name, fileReceived, entry.size, totalReceived, totalBytes, speedBytesPerSecond, etaSeconds)
+                java.io.FileOutputStream(temporaryFile).use { rawOut ->
+                    BufferedOutputStream(rawOut, BUFFER_SIZE).use { fileOut ->
+                        var remaining = entry.size
+                        while (remaining > 0) {
+                            val read = input.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
+                            require(read > 0) { "Connection ended before file completed" }
+                            fileOut.write(buffer, 0, read)
+                            digest.update(buffer, 0, read)
+                            remaining -= read
+                            fileReceived += read
+                            totalReceived += read
+                            val elapsedNanos = (System.nanoTime() - transferStartedAtNanos).coerceAtLeast(1L)
+                            val speedBytesPerSecond = ((totalReceived.toDouble() * 1_000_000_000.0) / elapsedNanos.toDouble()).toLong().coerceAtLeast(0L)
+                            val remainingBytes = (totalBytes - totalReceived).coerceAtLeast(0L)
+                            val etaSeconds = if (speedBytesPerSecond > 0L) {
+                                remainingBytes / speedBytesPerSecond + if (remainingBytes % speedBytesPerSecond > 0L) 1L else 0L
+                            } else 0L
+                            onReceiveProgress(entry.name, fileReceived, entry.size, totalReceived, totalBytes, speedBytesPerSecond, etaSeconds)
+                        }
+                        fileOut.flush()
+                        rawOut.fd.sync()
                     }
                 }
                 val senderDigest = ByteArray(32)
@@ -291,9 +297,10 @@ object LocalTransferEngine {
                 require(MessageDigest.isEqual(digest.digest(), senderDigest)) {
                     "Integrity check failed for ${entry.name}"
                 }
+                require(temporaryFile.renameTo(target)) { "Could not finalize received file: ${entry.name}" }
                 saved += target
             } catch (e: Exception) {
-                target.delete()
+                temporaryFile.delete()
                 throw e
             }
         }
