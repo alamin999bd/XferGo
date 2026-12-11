@@ -60,11 +60,22 @@ class TransferProtocolTest {
         val stream = input {
             it.writeInt(TransferProtocol.NEGOTIATION_MARKER)
             it.writeShort(TransferProtocol.CURRENT_VERSION)
-            it.writeInt(1)
+            it.writeInt(2)
         }
         org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
             TransferProtocol.readHeader(stream, 100)
         }
+    }
+
+    @Test
+    fun acceptsChunkedTransferCapability() {
+        val stream = input {
+            TransferProtocol.writeVersionedHeader(
+                it, 2, TransferProtocol.CHUNKED_TRANSFER_CAPABILITY, maxFiles = 100
+            )
+        }
+        val header = TransferProtocol.readHeader(stream, 100)
+        assertEquals(TransferProtocol.CHUNKED_TRANSFER_CAPABILITY, header.capabilities)
     }
 
     @Test
@@ -83,7 +94,7 @@ class TransferProtocolTest {
     @Test
     fun writerRejectsUnsupportedCapabilities() {
         org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
-            TransferProtocol.writeVersionedHeader(DataOutputStream(ByteArrayOutputStream()), 1, 1, 100)
+            TransferProtocol.writeVersionedHeader(DataOutputStream(ByteArrayOutputStream()), 1, 2, 100)
         }
     }
 }
