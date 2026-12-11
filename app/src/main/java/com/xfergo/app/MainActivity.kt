@@ -140,7 +140,7 @@ private fun HomeScreen(onSend: () -> Unit, onReceive: () -> Unit, onHistory: () 
                         Button(onClick = onSend, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Cyan)) {
                             Icon(Icons.Default.CallMade, null); Text("  Send", color = MaterialTheme.colorScheme.onPrimary)
                         }
-                        Button(onClick = onReceive, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF23415D))) {
+                        Button(onClick = onReceive, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF23415D), contentColor = Color.White)) {
                             Icon(Icons.Default.CallReceived, null); Text("  Receive")
                         }
                     }
