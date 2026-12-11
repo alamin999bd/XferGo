@@ -51,6 +51,7 @@ Last updated: 2026-12-11
 
 ## Automated CI verification
 - Build #240 completed successfully after the multi-file completed-checkpoint changes: all unit tests, Debug APK build, APK upload, Source ZIP packaging and upload passed.
+- Build #291 passed combined TLS + PIN + receiver approval gate + payload socket integration tests, all unit tests, Debug APK build, APK artifact upload and Source ZIP packaging/upload.
 - Build #285 passed receiver approval gate tests, all unit tests, Debug APK build, APK artifact upload and Source ZIP packaging/upload.
 - Build #278 passed real TLS fingerprint pinning loopback socket tests, all unit tests, Debug APK build, APK artifact upload and Source ZIP packaging/upload.
 - Build #273 passed transfer-admission loopback socket tests and all unit tests, Debug APK build, APK artifact upload and Source ZIP packaging/upload.
