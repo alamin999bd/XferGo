@@ -303,10 +303,12 @@ object LocalTransferEngine {
         }
         var totalReceived = 0L
         val transferStartedAtNanos = System.nanoTime()
-        val resumeFileIndex = when (resumeInspection?.response?.decision) {
-            ResumeHandshake.Decision.RESUME -> resumeInspection.response.fileIndex
-            ResumeHandshake.Decision.COMPLETE -> entries.size
-            else -> null
+        val resumeFileIndex = resumeInspection?.response?.let { response ->
+            when (response.decision) {
+                ResumeHandshake.Decision.RESUME -> response.fileIndex
+                ResumeHandshake.Decision.COMPLETE -> entries.size
+                else -> null
+            }
         }
         val resumeOffset = resumeInspection?.response?.takeIf { it.decision == ResumeHandshake.Decision.RESUME }?.offset ?: 0L
         if (resumeFileIndex != null) totalReceived = entries.take(resumeFileIndex).sumOf { it.size } + resumeOffset
@@ -584,11 +586,13 @@ object LocalTransferEngine {
                             }
                         }
                     } else null
-                    val resumeFileIndex = when (resumeResponse?.decision) {
-                        ResumeHandshake.Decision.RESUME -> resumeResponse.fileIndex
-                        ResumeHandshake.Decision.COMPLETE -> sources.size
-                        else -> 0
-                    }
+                    val resumeFileIndex = resumeResponse?.let { response ->
+                        when (response.decision) {
+                            ResumeHandshake.Decision.RESUME -> response.fileIndex
+                            ResumeHandshake.Decision.COMPLETE -> sources.size
+                            else -> 0
+                        }
+                    } ?: 0
                     val resumeOffset = resumeResponse?.takeIf { it.decision == ResumeHandshake.Decision.RESUME }?.offset ?: 0L
                     var sent = sources.take(resumeFileIndex).sumOf { it.size } + resumeOffset
                     val transferStartedAtNanos = System.nanoTime()
