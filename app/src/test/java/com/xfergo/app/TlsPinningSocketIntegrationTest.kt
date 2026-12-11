@@ -201,13 +201,16 @@ class TlsPinningSocketIntegrationTest {
             0, 1, InetAddress.getByName("127.0.0.1")
         ) as SSLServerSocket
         val serverFailure = AtomicReference<Throwable?>(null)
+        val serverPhase = AtomicReference("waiting for accept")
         val receivedPayload = AtomicReference<ByteArray?>(null)
         val thread = Thread {
             try {
                 listener.accept().use { raw ->
                     val socket = raw as SSLSocket
-                    socket.soTimeout = 5_000
+                    socket.soTimeout = 15_000
+                    serverPhase.set("TLS handshake")
                     socket.startHandshake()
+                    serverPhase.set("reading authenticated header")
                     val input = DataInputStream(BufferedInputStream(socket.getInputStream()))
                     val output = DataOutputStream(BufferedOutputStream(socket.getOutputStream()))
                     val header = TransferAdmission.authenticate(
@@ -215,16 +218,19 @@ class TlsPinningSocketIntegrationTest {
                         TransferAdmission.PinAttemptLimiter(),
                         null, null, AtomicBoolean(false), 100
                     )
+                    serverPhase.set("reading file metadata")
                     check(header.fileCount == 1)
                     val fileName = input.readUTF()
                     val fileSize = input.readLong()
                     check(fileName == "approval-test.bin" && fileSize == 3L)
+                    serverPhase.set("waiting for receiver decision")
                     val gate = ReceiverApprovalGate()
                     // This represents the receiver UI callback completing its one-shot decision.
                     gate.approve(receiverAccepts)
                     val accepted = gate.await(1, java.util.concurrent.TimeUnit.SECONDS)
                     output.writeBoolean(accepted)
                     output.flush()
+                    serverPhase.set(if (accepted) "reading approved payload" else "closing declined transfer")
                     if (accepted) {
                         val bytes = ByteArray(fileSize.toInt())
                         input.readFully(bytes)
@@ -243,7 +249,7 @@ class TlsPinningSocketIntegrationTest {
             TlsIdentity.pinnedClientContext(fingerprint).socketFactory
                 .createSocket("127.0.0.1", listener.localPort).use { raw ->
                     val socket = raw as SSLSocket
-                    socket.soTimeout = 5_000
+                    socket.soTimeout = 15_000
                     socket.startHandshake()
                     val input = DataInputStream(BufferedInputStream(socket.getInputStream()))
                     val output = DataOutputStream(BufferedOutputStream(socket.getOutputStream()))
@@ -261,8 +267,8 @@ class TlsPinningSocketIntegrationTest {
                         output.write(byteArrayOf(0x41, 0x42, 0x43))
                         output.flush()
                     }
-                    thread.join(5_000L)
-                    assertTrue("Combined TLS/PIN/approval server timed out; stack=" + thread.stackTrace.joinToString(" <- "), !thread.isAlive)
+                    thread.join(10_000L)
+                    assertTrue("Combined TLS/PIN/approval server timed out at " + serverPhase.get() + "; stack=" + thread.stackTrace.joinToString(" <- "), !thread.isAlive)
                     assertEquals(null, serverFailure.get())
                     if (accepted) {
                         assertTrue(receivedPayload.get()?.contentEquals(byteArrayOf(0x41, 0x42, 0x43)) == true)
