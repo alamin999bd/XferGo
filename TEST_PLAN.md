@@ -4,13 +4,13 @@ This checklist separates automated build checks from tests that require real And
 
 ## A. Automated CI checks
 
-- [ ] Debug APK compiles and packages.
-- [ ] Source ZIP artifact is created and uploaded.
+- [x] Build #138: Debug APK compiles and packages.
+- [x] Build #138: Source ZIP artifact is created and uploaded.
 - [ ] Signed Release workflow builds after the four XferGo signing secrets are configured.
 
 A successful CI run is not evidence that two devices can transfer files successfully.
 
-- [ ] Resume manifest unit tests pass (save/load, invalid offset, unsafe filename, expiry and deletion).
+- [x] Build #138: resume manifest unit tests pass (save/load, invalid offset, unsafe filename, expiry and deletion).
 - [ ] Resume manifest writes remain atomic under interrupted-write testing; malformed/truncated manifests are rejected and discarded.
 
 ## B. Single-device checks (Samsung Galaxy M12, Android 13)
