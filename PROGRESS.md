@@ -34,6 +34,7 @@ Last updated: 2026-12-11
 - [x] CI packages Debug APK and Source ZIP artifacts.
 - [x] Stable Release signing configuration and manual signed-release workflow prepared; requires four repository Actions secrets.
 - [x] Receive-side filename sanitization now preserves Unicode letters/marks (including Bangla), normalizes names to NFC, and still blocks path separators/control characters and leading-dot traversal names.
+- [x] Receiver checks available storage before accepting transfer payloads and returns a clear insufficient-space reason to the sender; aggregate file-size overflow is rejected safely (awaiting CI verification and device validation).
 
 ## Automated CI verification
 - Builds #81 and #82 succeeded after receiver-side cancellation fixes.
