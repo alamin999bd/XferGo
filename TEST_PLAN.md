@@ -35,6 +35,7 @@ A successful CI run is not evidence that two devices can transfer files successf
 - [ ] Android document picker can select multiple file types.
 - [ ] Camera permission can be granted and QR scanner opens.
 - [ ] Received Files screen can refresh, open, share, export and delete a test file.
+- [ ] Save to Downloads writes complete files under Downloads/XferGo on Android 10+; on Android 8/9 it opens the document picker fallback.
 - [ ] Received Files storage panel shows total received-file size and device available space accurately.
 - [ ] App can be closed and reopened without losing the device TLS identity.
 
