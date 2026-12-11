@@ -17,6 +17,7 @@ internal class DurableChunkWriter(
     init {
         require(partialFile.name == currentManifest.partialFileName) { "Partial file does not match manifest" }
         require(currentManifest.committedOffset in 0L..currentManifest.fileSize)
+        require(!currentManifest.completed) { "Completed file cannot accept additional chunks" }
     }
 
     fun recoverAndVerify(): ByteArray {
