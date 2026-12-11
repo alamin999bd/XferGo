@@ -25,7 +25,7 @@ Allow a sender to reconnect after Wi-Fi/hotspot interruption and continue an app
 - Frame fields: fixed XFC1 marker, canonical lowercase UUID transfer ID, file index 0..99, nonnegative offset, payload length and payload.
 - Maximum payload is 1 MiB. The reader validates length before allocating and uses readFully to reject truncated frames.
 - Six codec tests cover round-trip, maximum chunk, invalid UUID, invalid index/offset, oversized declared length and wrong marker.
-- The codec is not yet called by LocalTransferEngine. The capability bit remains disabled and sender/receiver still use the existing raw-byte transfer path.
+- The codec is now used by LocalTransferEngine after negotiated capability acknowledgement. Sender sends 1 MiB frames; receiver validates transfer ID, file index, exact sequential offset and declared-size bounds before writing. Legacy clients still use the raw-byte path. Chunk frames currently write to the existing temporary-file stream; DurableChunkWriter fsync checkpoints and reconnect resume are not yet integrated.
 
 ## Durable checkpoints
 - DurableChunkWriter is implemented in isolation.
@@ -53,8 +53,8 @@ Allow a sender to reconnect after Wi-Fi/hotspot interruption and continue an app
 3. [x] Immutable sender source staging.
 4. [x] Isolated 1 MiB receiver chunk checkpoint writer.
 5. [x] Isolated bounded chunk-frame codec and six focused tests.
-6. [ ] Advertise chunk capability only after both network endpoints are integrated; implement per-file chunk framing in sender and receiver.
-7. [ ] Add transfer ID and source identity metadata.
+6. [x] Advertise chunk capability after both network endpoints support it; implement per-file chunk framing in sender and receiver. CI verification is pending.
+7. [x] Add transfer ID to negotiated chunk session and per-frame metadata. [ ] Bind sender source identity/hash metadata for reconnect resume.
 8. [ ] Add reconnect exchange, per-reconnect TLS/PIN/approval and resume-offset validation.
 9. [ ] Connect receiver checkpoint writer, recovery, final full-file hash and atomic finalization.
 10. [ ] Add UI/history resume controls and interruption recovery tests.
