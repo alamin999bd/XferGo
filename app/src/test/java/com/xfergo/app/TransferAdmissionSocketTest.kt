@@ -137,4 +137,60 @@ class TransferAdmissionSocketTest {
         assertTrue(result.error is IllegalArgumentException)
         assertFalse(result.nonceConsumed)
     }
+
+    @Test
+    fun replayedQrIsRejectedBeforeVersionedHeaderAcknowledgement() {
+        val bytes = java.io.ByteArrayOutputStream()
+        DataOutputStream(bytes).use { output ->
+            output.writeInt(0x58464731)
+            output.writeUTF("fresh-qr-nonce")
+            output.writeUTF("123456")
+            TransferProtocol.writeVersionedHeader(output, 1, maxFiles = 100)
+        }
+        val response = java.io.ByteArrayOutputStream()
+        val consumed = AtomicBoolean(true)
+        try {
+            TransferAdmission.authenticate(
+                DataInputStream(java.io.ByteArrayInputStream(bytes.toByteArray())),
+                DataOutputStream(response),
+                "123456",
+                TransferAdmission.PinAttemptLimiter(),
+                "fresh-qr-nonce",
+                2_000_000_000L,
+                consumed,
+                100,
+                nowEpochSeconds = 1_900_000_000L
+            )
+            fail("Replayed QR must be rejected")
+        } catch (_: IllegalArgumentException) {
+            // Expected: the nonce was already consumed by the first pairing.
+        }
+        assertEquals("Replay must not receive a protocol ACK", 0, response.size())
+        assertTrue(consumed.get())
+    }
+
+    @Test
+    fun acceptsLegacyHeaderWithoutSendingVersionedAcknowledgement() {
+        val bytes = java.io.ByteArrayOutputStream()
+        DataOutputStream(bytes).use { output ->
+            output.writeInt(0x58464731)
+            output.writeUTF("")
+            output.writeUTF("123456")
+            output.writeInt(2)
+        }
+        val response = java.io.ByteArrayOutputStream()
+        val header = TransferAdmission.authenticate(
+            DataInputStream(java.io.ByteArrayInputStream(bytes.toByteArray())),
+            DataOutputStream(response),
+            "123456",
+            TransferAdmission.PinAttemptLimiter(),
+            null,
+            null,
+            AtomicBoolean(false),
+            100
+        )
+        assertTrue(header.isLegacy)
+        assertEquals(2, header.fileCount)
+        assertEquals("Legacy peers do not receive a v2 ACK", 0, response.size())
+    }
 }
