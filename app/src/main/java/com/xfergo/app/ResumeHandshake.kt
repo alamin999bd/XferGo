@@ -139,7 +139,7 @@ internal object ResumeHandshake {
             Decision.REJECT -> {
                 require(response.fileIndex == -1 && response.offset == 0L) { "Invalid rejection response" }
                 require(response.reason.isNotBlank() && response.reason.length <= MAX_REASON_LENGTH &&
-                    response.reason.none { it.code < 32 && it != '\\t' }) { "Invalid resume rejection reason" }
+                    response.reason.none { it.code < 32 && it != '\t' }) { "Invalid resume rejection reason" }
             }
         }
     }
