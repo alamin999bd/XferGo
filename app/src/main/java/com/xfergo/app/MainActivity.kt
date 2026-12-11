@@ -138,6 +138,7 @@ private fun SendScreen(files: List<PickedFile>, onBack: () -> Unit, onFilesPicke
     var scanningQr by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("Select files, then enter the receiver's IP and PIN.") }
     var sending by remember { mutableStateOf(false) }
+    var retryAvailable by remember { mutableStateOf(false) }
     var sendTask by remember { mutableStateOf<LocalTransferEngine.TransferTask?>(null) }
     var progress by remember { mutableFloatStateOf(0f) }
     var progressText by remember { mutableStateOf("") }
@@ -275,7 +276,7 @@ private fun SendScreen(files: List<PickedFile>, onBack: () -> Unit, onFilesPicke
         )
         Button(
             onClick = {
-                sending = true; progress = 0f; progressText = ""; speedText = ""; etaText = ""; status = "Connecting and waiting for receiver approval…"
+                sending = true; retryAvailable = false; progress = 0f; progressText = ""; speedText = ""; etaText = ""; status = "Connecting and waiting for receiver approval…"
                 sendTask = LocalTransferEngine.sendFiles(
                     context, receiverIp, pin, receiverFingerprint, files.map { it.uri },
                     onProgress = { sent, total, speedBytesPerSecond, etaSeconds -> MainHandler.post {
@@ -286,18 +287,18 @@ private fun SendScreen(files: List<PickedFile>, onBack: () -> Unit, onFilesPicke
                     } },
                     onComplete = { MainHandler.post {
                         files.forEach { TransferHistoryStore.add(context, "Sent", it.name, it.size, "Completed") }
-                        sending = false; sendTask = null; progress = 1f; status = "Transfer completed successfully."
+                        sending = false; retryAvailable = false; sendTask = null; progress = 1f; status = "Transfer completed successfully."
                     } },
                     onError = { error -> MainHandler.post {
                         files.forEach { TransferHistoryStore.add(context, "Sent", it.name, it.size, if (error == "Transfer cancelled") "Cancelled" else "Failed") }
-                        sending = false; sendTask = null; status = if (error == "Transfer cancelled") error else "Transfer failed: $error"
+                        sending = false; retryAvailable = true; sendTask = null; status = if (error == "Transfer cancelled") error else "Transfer failed: $error"
                     } },
                     pairingNonce = pairingNonce
                 )
             },
             modifier = Modifier.fillMaxWidth(), enabled = files.isNotEmpty() && receiverIp.isNotBlank() && pin.length == 6 && receiverFingerprint.length == 95 && !sending,
             colors = ButtonDefaults.buttonColors(containerColor = Cyan)
-        ) { Text(if (sending) "Sending…" else "Connect & Send", color = Navy, fontWeight = FontWeight.Bold) }
+        ) { Text(if (sending) "Sending…" else if (retryAvailable) "Retry transfer" else "Connect & Send", color = Navy, fontWeight = FontWeight.Bold) }
         if (sending) {
             OutlinedButton(onClick = { sendTask?.cancel(); status = "Cancelling transfer…" }, modifier = Modifier.fillMaxWidth()) { Text("Cancel transfer") }
         }
