@@ -112,6 +112,6 @@ internal class SourceStager(
         const val DEFAULT_MAX_CACHE_BYTES = 2L * 1024L * 1024L * 1024L
         const val DEFAULT_RESERVE_FREE_BYTES = 16L * 1024L * 1024L
         private const val BUFFER_SIZE = 64 * 1024
-        private const val STALE_AFTER_HOURS = 24L
+        private const val STALE_AFTER_HOURS = 168L
     }
 }
