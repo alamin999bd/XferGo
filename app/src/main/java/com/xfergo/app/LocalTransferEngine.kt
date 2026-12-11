@@ -111,15 +111,24 @@ object LocalTransferEngine {
         Thread {
             server.use { listener ->
                 while (!listener.isClosed) {
-                    try {
-                        (listener.accept() as SSLSocket).use { socket ->
+                    val accepted = try {
+                        listener.accept() as SSLSocket
+                    } catch (e: Exception) {
+                        if (!listener.isClosed) {
+                            onError("LISTENER_STOPPED: ${e.message ?: "Could not accept connections"}")
+                        }
+                        break
+                    }
+                    accepted.use { socket ->
+                        try {
                             socket.soTimeout = 60_000
                             socket.startHandshake()
                             receiveOne(context.applicationContext, socket, pin, onRequest, onComplete, expectedQrNonce, expectedQrExpiryEpochSeconds, qrNonceConsumed, pinAttemptLimiter)
+                        } catch (e: Exception) {
+                            if (!listener.isClosed) {
+                                onError("Connection failed: ${e.message ?: "Receive failed"}. Receiver is still listening.")
+                            }
                         }
-                    } catch (e: Exception) {
-                        if (listener.isClosed) break
-                        onError(e.message ?: "Receive failed")
                     }
                 }
             }
