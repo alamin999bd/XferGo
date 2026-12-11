@@ -50,7 +50,7 @@ object PairingQr {
         require(uri.getQueryParameter("v") == "1") { "Unsupported QR version" }
         val host = uri.getQueryParameter("ip") ?: error("Missing receiver IP")
         val octets = host.split(".")
-        require(octets.size == 4 && octets.all { part -> part.isNotEmpty() && part.all(Char::isDigit) && part.toIntOrNull() in 0..255 }) { "Invalid receiver IP" }
+        require(octets.size == 4 && octets.all { part -> part.isNotEmpty() && part.all(Char::isDigit) && part.toIntOrNull()?.let { it in 0..255 } == true }) { "Invalid receiver IP" }
         val port = uri.getQueryParameter("port")?.toIntOrNull() ?: error("Invalid port")
         require(port == LocalTransferEngine.DEFAULT_PORT) { "Unsupported receiver port" }
         val pin = uri.getQueryParameter("pin") ?: error("Missing PIN")
