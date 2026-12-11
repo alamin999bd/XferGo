@@ -19,7 +19,9 @@ data class ResumeManifest(
     val receiverFingerprint: String,
     val partialFileName: String,
     val updatedAtMillis: Long,
-    val sourceSha256Hex: String = "0".repeat(64)
+    val sourceSha256Hex: String = "0".repeat(64),
+    val completed: Boolean = false,
+    val completedFileName: String = ""
 )
 
 class ResumeManifestStore(
@@ -57,6 +59,8 @@ class ResumeManifestStore(
                 out.writeUTF(manifest.partialFileName)
                 out.writeLong(manifest.updatedAtMillis)
                 out.writeUTF(manifest.sourceSha256Hex)
+                out.writeBoolean(manifest.completed)
+                out.writeUTF(manifest.completedFileName)
                 out.flush()
                 raw.fd.sync()
             }
@@ -78,7 +82,8 @@ class ResumeManifestStore(
                 require(input.readInt() == FORMAT_VERSION)
                 val value = ResumeManifest(
                     input.readUTF(), input.readInt(), input.readUTF(), input.readLong(),
-                    input.readLong(), input.readUTF(), input.readUTF(), input.readLong(), input.readUTF()
+                    input.readLong(), input.readUTF(), input.readUTF(), input.readLong(), input.readUTF(),
+                    input.readBoolean(), input.readUTF()
                 )
                 require(input.read() == -1)
                 validate(value)
@@ -131,6 +136,12 @@ class ResumeManifestStore(
         }
         require(m.updatedAtMillis > 0L) { "Invalid manifest timestamp" }
         require(m.sourceSha256Hex.matches(Regex("[0-9a-f]{64}"))) { "Invalid source digest" }
+        if (m.completed) {
+            require(m.committedOffset == m.fileSize) { "Completed file has an incomplete offset" }
+            require(m.completedFileName.isNotBlank() && m.completedFileName.length <= 240 &&
+                !m.completedFileName.contains('/') && !m.completedFileName.contains('\\\\') &&
+                m.completedFileName.none { it.code < 32 || it.code == 127 }) { "Invalid completed file name" }
+        } else require(m.completedFileName.isEmpty()) { "Unexpected completed file name" }
     }
 
     private fun manifestFile(id: String) = File(directory, id + EXTENSION)
@@ -143,7 +154,7 @@ class ResumeManifestStore(
 
     companion object {
         private const val MAGIC = 0x58465231
-        private const val FORMAT_VERSION = 2
+        private const val FORMAT_VERSION = 3
         private const val EXTENSION = ".xferresume"
         private const val DEFAULT_MAX_RECORDS = 20
         private const val DEFAULT_RETENTION_MILLIS = 7L * 24L * 60L * 60L * 1000L
