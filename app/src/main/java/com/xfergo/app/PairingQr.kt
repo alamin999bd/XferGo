@@ -43,6 +43,28 @@ object PairingQr {
             .toString()
     }
 
+    fun parsePayload(raw: String, nowMillis: Long = System.currentTimeMillis()): Session {
+        val uri = Uri.parse(raw)
+        require(uri.scheme == "xfergo" && uri.authority == "pair") { "Unrecognized QR format" }
+        require(uri.queryParameterNames == setOf("v", "ip", "port", "pin", "fp", "exp", "nonce")) { "Missing or unexpected QR fields" }
+        require(uri.getQueryParameter("v") == "1") { "Unsupported QR version" }
+        val host = uri.getQueryParameter("ip") ?: error("Missing receiver IP")
+        val octets = host.split(".")
+        require(octets.size == 4 && octets.all { part -> part.isNotEmpty() && part.all(Char::isDigit) && part.toIntOrNull() in 0..255 }) { "Invalid receiver IP" }
+        val port = uri.getQueryParameter("port")?.toIntOrNull() ?: error("Invalid port")
+        require(port == LocalTransferEngine.DEFAULT_PORT) { "Unsupported receiver port" }
+        val pin = uri.getQueryParameter("pin") ?: error("Missing PIN")
+        require(pin.matches(Regex("\\d{6}"))) { "Invalid pairing PIN" }
+        val fingerprint = uri.getQueryParameter("fp") ?: error("Missing TLS fingerprint")
+        require(fingerprint.matches(Regex("(?i)([0-9a-f]{2}:){31}[0-9a-f]{2}"))) { "Invalid TLS fingerprint" }
+        val expiresAt = uri.getQueryParameter("exp")?.toLongOrNull() ?: error("Invalid QR expiry")
+        val nowSeconds = nowMillis / 1000L
+        require(expiresAt >= nowSeconds && expiresAt <= nowSeconds + VALIDITY_SECONDS) { "Pairing QR has expired or has an invalid lifetime" }
+        val nonce = uri.getQueryParameter("nonce") ?: error("Missing QR nonce")
+        require(runCatching { UUID.fromString(nonce) }.isSuccess) { "Invalid QR nonce" }
+        return Session(host, port, pin, fingerprint.uppercase())
+    }
+
     fun createBitmap(content: String, size: Int = 720): Bitmap {
         require(content.isNotBlank()) { "QR content is empty" }
         require(size in 256..1600) { "Invalid QR image size" }
