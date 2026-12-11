@@ -51,6 +51,90 @@ class ReceiverResumeCoordinatorTest {
         )
     }
 
+    private fun digestHex(bytes: ByteArray): String =
+        java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
+            .joinToString("") { "%02x".format(it) }
+
+    @Test fun advancesPastVerifiedCompletedFileToNextFile() {
+        val root = temporaryFolder.newFolder()
+        val received = File(root, "Received").apply { mkdirs() }
+        val metadata = File(root, "resume").apply { mkdirs() }
+        val firstBytes = byteArrayOf(1, 2, 3)
+        File(received, "first.bin").writeBytes(firstBytes)
+        val id = UUID.randomUUID().toString()
+        val nextIdentity = ResumeHandshake.FileIdentity(1, "second.bin", 10L, "ef".repeat(32))
+        val completed = ResumeManifest(
+            transferId = id,
+            fileIndex = 0,
+            fileName = "first.bin",
+            fileSize = firstBytes.size.toLong(),
+            committedOffset = firstBytes.size.toLong(),
+            receiverFingerprint = fingerprint,
+            partialFileName = ".xfergo-$id.part",
+            updatedAtMillis = System.currentTimeMillis(),
+            sourceSha256Hex = digestHex(firstBytes),
+            completed = true,
+            completedFileName = "first.bin"
+        )
+        val store = ResumeManifestStore(metadata).apply { save(completed) }
+        val request = ResumeHandshake.Request(
+            id, fingerprint,
+            listOf(
+                ResumeHandshake.FileIdentity(0, "first.bin", firstBytes.size.toLong(), digestHex(firstBytes)),
+                nextIdentity
+            )
+        )
+        val result = ReceiverResumeCoordinator(received, store, fingerprint).inspect(request)
+        assertEquals(ResumeHandshake.Decision.RESUME, result.response.decision)
+        assertEquals(1, result.response.fileIndex)
+        assertEquals(0L, result.response.offset)
+        assertNotNull(result.manifest)
+        assertTrue(result.partialFile!!.isFile)
+        assertEquals(1, store.load(id)?.fileIndex)
+    }
+
+    @Test fun returnsCompleteWhenLastFileWasAlreadyFinalized() {
+        val root = temporaryFolder.newFolder()
+        val received = File(root, "Received").apply { mkdirs() }
+        val metadata = File(root, "resume").apply { mkdirs() }
+        val bytes = byteArrayOf(9, 8, 7, 6)
+        File(received, "done.bin").writeBytes(bytes)
+        val id = UUID.randomUUID().toString()
+        val hash = digestHex(bytes)
+        val completed = ResumeManifest(
+            id, 0, "done.bin", bytes.size.toLong(), bytes.size.toLong(), fingerprint,
+            ".xfergo-$id.part", System.currentTimeMillis(), hash, true, "done.bin"
+        )
+        val store = ResumeManifestStore(metadata).apply { save(completed) }
+        val request = ResumeHandshake.Request(
+            id, fingerprint,
+            listOf(ResumeHandshake.FileIdentity(0, "done.bin", bytes.size.toLong(), hash))
+        )
+        val result = ReceiverResumeCoordinator(received, store, fingerprint).inspect(request)
+        assertEquals(ResumeHandshake.Decision.COMPLETE, result.response.decision)
+        assertEquals(1, result.response.fileIndex)
+        assertEquals(0L, result.response.offset)
+    }
+
+    @Test fun rejectsCompletedFileThatFailsDigestVerification() {
+        val root = temporaryFolder.newFolder()
+        val received = File(root, "Received").apply { mkdirs() }
+        val metadata = File(root, "resume").apply { mkdirs() }
+        File(received, "tampered.bin").writeBytes(byteArrayOf(1, 2, 3))
+        val id = UUID.randomUUID().toString()
+        val manifest = ResumeManifest(
+            id, 0, "tampered.bin", 3L, 3L, fingerprint,
+            ".xfergo-$id.part", System.currentTimeMillis(), "ab".repeat(32), true, "tampered.bin"
+        )
+        val store = ResumeManifestStore(metadata).apply { save(manifest) }
+        val request = ResumeHandshake.Request(
+            id, fingerprint,
+            listOf(ResumeHandshake.FileIdentity(0, "tampered.bin", 3L, "ab".repeat(32)))
+        )
+        val result = ReceiverResumeCoordinator(received, store, fingerprint).inspect(request)
+        assertEquals(ResumeHandshake.Decision.REJECT, result.response.decision)
+    }
+
     @Test fun returnsCommittedOffsetAndRecoversUncommittedTail() {
         val f = fixture()
         val result = f.coordinator.inspect(f.request)
