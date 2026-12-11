@@ -196,11 +196,19 @@ object LocalTransferEngine {
             entries += IncomingFile(name, size)
         }
 
-        val approval = CompletableFuture<Boolean>()
-        receiverTask.setApproval { accepted -> approval.complete(accepted) }
-        onRequest(entries) { accepted -> approval.complete(accepted) }
-        val accepted = approval.get(60, TimeUnit.SECONDS)
-        receiverTask.setApproval(null)
+        var receiverApprovalAccepted = false
+        val approval = ReceiverApprovalGate()
+        receiverTask.setApproval { accepted -> approval.approve(accepted) }
+        try {
+            onRequest(entries) { accepted -> approval.approve(accepted) }
+            val accepted = approval.await(60, TimeUnit.SECONDS)
+            receiverTask.setApproval(null)
+            // Keep the decision local for the storage/acceptance preflight below.
+            require(accepted || !receiverTask.wasCancelled()) { "Transfer cancelled by receiver" }
+            receiverApprovalAccepted = accepted
+        } finally {
+            receiverTask.setApproval(null)
+        }
 
         // Check storage before accepting payload bytes so a low-storage device does not
         // receive a partial file and waste the sender's time/data.
@@ -211,7 +219,7 @@ object LocalTransferEngine {
         val totalBytes = entries.fold(0L) { total, entry -> Math.addExact(total, entry.size) }
         val availableBytes = android.os.StatFs(directory.absolutePath).availableBytes
         val rejectionReason = when {
-            !accepted -> "Transfer declined by receiver"
+            !receiverApprovalAccepted -> "Transfer declined by receiver"
             !resumeHandshakeEnabled && totalBytes > availableBytes -> "Not enough storage. Need " +
                 formatByteCount(totalBytes) + ", available " + formatByteCount(availableBytes) + "."
             else -> null
