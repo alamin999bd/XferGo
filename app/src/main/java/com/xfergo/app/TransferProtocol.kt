@@ -15,7 +15,8 @@ internal object TransferProtocol {
     const val CURRENT_VERSION: Int = 2
     const val VERSIONED_HEADER_ACK: Int = 0x5A
     const val CHUNKED_TRANSFER_CAPABILITY: Int = 1 shl 0
-    const val SUPPORTED_CAPABILITIES: Int = CHUNKED_TRANSFER_CAPABILITY
+    const val RESUME_HANDSHAKE_CAPABILITY: Int = 1 shl 1
+    const val SUPPORTED_CAPABILITIES: Int = CHUNKED_TRANSFER_CAPABILITY or RESUME_HANDSHAKE_CAPABILITY
 
     data class Header(
         val version: Int,
