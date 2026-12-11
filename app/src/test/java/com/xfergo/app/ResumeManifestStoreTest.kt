@@ -46,6 +46,39 @@ class ResumeManifestStoreTest {
         assertNull(store.load(old.transferId))
     }
 
+    @Test fun rejectsNonCanonicalUppercaseTransferId() {
+        val store = ResumeManifestStore(temporaryFolder.newFolder())
+        val uppercaseId = UUID.randomUUID().toString().uppercase()
+        assertNull(store.load(uppercaseId))
+        try { store.save(manifest(id = uppercaseId)); fail("Uppercase transfer ID accepted") }
+        catch (_: IllegalArgumentException) { }
+    }
+
+    @Test fun rejectsMalformedPartialFileUuid() {
+        val store = ResumeManifestStore(temporaryFolder.newFolder())
+        try {
+            store.save(manifest().copy(partialFileName = ".xfergo-not-a-uuid.part"))
+            fail("Malformed partial filename accepted")
+        } catch (_: IllegalArgumentException) { }
+    }
+
+    @Test fun discardsTruncatedManifest() {
+        val directory = temporaryFolder.newFolder()
+        val store = ResumeManifestStore(directory)
+        val id = UUID.randomUUID().toString()
+        java.io.File(directory, "$id.xferresume").writeBytes(byteArrayOf(0x58, 0x46, 0x52))
+        assertNull(store.load(id))
+        assertFalse(java.io.File(directory, "$id.xferresume").exists())
+    }
+
+    @Test fun enforcesIncompleteRecordLimit() {
+        val directory = temporaryFolder.newFolder()
+        val store = ResumeManifestStore(directory, maxRecords = 1)
+        store.save(manifest())
+        try { store.save(manifest()); fail("Record limit was not enforced") }
+        catch (_: IllegalStateException) { }
+    }
+
     @Test fun deletesSelectedRecord() {
         val store = ResumeManifestStore(temporaryFolder.newFolder())
         val saved = manifest()
