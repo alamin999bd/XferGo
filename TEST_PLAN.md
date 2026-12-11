@@ -14,6 +14,11 @@ A successful CI run is not evidence that two devices can transfer files successf
 - [x] Build #143: adversarial manifest tests pass (canonical UUID, malformed partial filename UUID, truncated metadata cleanup and record cap).
 - [ ] Resume manifest writes remain atomic under interrupted-write testing; malformed/truncated manifests are rejected and discarded.
 - [ ] Protocol header tests pass for legacy count boundaries, version-2 header parsing, invalid header marker, unsupported version, unknown capability flags and invalid file-count bounds.
+- [ ] Versioned sender receives the explicit receiver ACK before metadata is sent.
+- [ ] Older receiver compatibility fallback occurs only after pre-ACK EOF and a fresh TLS handshake with the same pinned certificate.
+- [ ] TLS/fingerprint failures never trigger legacy fallback.
+- [ ] QR-based first attempt followed by legacy retry succeeds with PIN and pinned identity; replayed/expired QR remains rejected on the first attempt.
+- [ ] Verify sender/receiver protocol v2 interoperability on two physical Android devices and with an older installed receiver APK.
 
 ## B. Single-device checks (Samsung Galaxy M12, Android 13)
 
