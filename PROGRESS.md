@@ -51,7 +51,7 @@ Last updated: 2026-12-11
 - Build #143 (commit `c074ce6`) completed successfully: all resume-manifest unit tests, Debug APK build, Debug APK upload and Source ZIP packaging/upload passed. This includes canonical UUID, malformed partial-file UUID, truncated-manifest cleanup and incomplete-record-limit tests.
 - CI success verifies the automated unit tests, compilation and packaging only. It does not prove that two physical devices can connect or transfer files correctly.
 
-- [x] Prepared a backward-compatible, security-focused durable-resume protocol design in DURABLE_RESUME_PLAN.md.
+- [x] Prepared a backward-compatible, security-focused durable-resume protocol design in DURABLE_RESUME_PLAN.md. The design now explicitly accounts for non-seekable Android picker URIs (immutable source staging required), safe legacy/new protocol negotiation, QR nonce consumption timing and preserving sequential receiver behavior during initial resume implementation.
 - [x] Implemented the isolated resume-manifest persistence layer and unit tests; it is not yet wired into send/receive.
 
 ## Remaining work
