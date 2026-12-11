@@ -1,0 +1,178 @@
+package com.xfergo.app
+
+import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.io.File
+import java.net.ServerSocket
+import java.net.Socket
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
+
+/**
+ * First LAN-transfer protocol layer. Both phones must share a Wi-Fi/hotspot network.
+ * The six-digit PIN authenticates the session; this initial transport is not encrypted.
+ */
+object LocalTransferEngine {
+    const val DEFAULT_PORT = 43821
+    private const val MAGIC = 0x58464731
+    private const val MAX_FILES = 100
+    private const val BUFFER_SIZE = 64 * 1024
+
+    data class IncomingFile(val name: String, val size: Long)
+
+    fun startReceiver(
+        context: Context,
+        pin: String,
+        onRequest: (List<IncomingFile>, (Boolean) -> Unit) -> Unit,
+        onComplete: (List<File>) -> Unit,
+        onError: (String) -> Unit,
+        port: Int = DEFAULT_PORT
+    ): ServerSocket {
+        require(pin.length == 6 && pin.all { it.isDigit() }) { "PIN must be 6 digits" }
+        val server = ServerSocket(port)
+        Thread {
+            try {
+                server.use { listener ->
+                    listener.accept().use { socket ->
+                        socket.soTimeout = 60_000
+                        receiveOne(context.applicationContext, socket, pin, onRequest, onComplete)
+                    }
+                }
+            } catch (e: Exception) {
+                if (!server.isClosed) onError(e.message ?: "Receive failed")
+            }
+        }.apply { name = "XferGo-Receiver"; isDaemon = true }.start()
+        return server
+    }
+
+    private fun receiveOne(
+        context: Context,
+        socket: Socket,
+        expectedPin: String,
+        onRequest: (List<IncomingFile>, (Boolean) -> Unit) -> Unit,
+        onComplete: (List<File>) -> Unit
+    ) {
+        val input = DataInputStream(BufferedInputStream(socket.getInputStream()))
+        val output = DataOutputStream(BufferedOutputStream(socket.getOutputStream()))
+        require(input.readInt() == MAGIC) { "Unsupported XferGo connection" }
+        require(input.readUTF() == expectedPin) { "Incorrect pairing PIN" }
+        val count = input.readInt()
+        require(count in 1..MAX_FILES) { "Invalid file count" }
+        val entries = ArrayList<IncomingFile>(count)
+        repeat(count) {
+            val name = input.readUTF().take(240)
+            val size = input.readLong()
+            require(size >= 0) { "Invalid file size" }
+            entries += IncomingFile(name, size)
+        }
+
+        val approval = CompletableFuture<Boolean>()
+        onRequest(entries) { accepted -> approval.complete(accepted) }
+        val accepted = approval.get(60, TimeUnit.SECONDS)
+        output.writeBoolean(accepted)
+        output.flush()
+        if (!accepted) return
+
+        val directory = File(context.getExternalFilesDir(null), "Received").apply { mkdirs() }
+        val saved = ArrayList<File>(count)
+        val buffer = ByteArray(BUFFER_SIZE)
+        for (entry in entries) {
+            val safeName = entry.name.substringAfterLast('/').substringAfterLast('\\')
+                .replace(Regex("[^A-Za-z0-9._ -]"), "_").take(120).ifBlank { "received_file" }
+            var target = File(directory, safeName)
+            var suffix = 1
+            while (target.exists()) {
+                val base = safeName.substringBeforeLast('.', safeName)
+                val ext = safeName.substringAfterLast('.', "")
+                val renamed = if (ext.isEmpty()) base + " (" + suffix + ")"
+                    else base + " (" + suffix + ")." + ext
+                target = File(directory, renamed)
+                suffix++
+            }
+            target.outputStream().buffered(BUFFER_SIZE).use { fileOut ->
+                var remaining = entry.size
+                while (remaining > 0) {
+                    val read = input.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
+                    require(read > 0) { "Connection ended before file completed" }
+                    fileOut.write(buffer, 0, read)
+                    remaining -= read
+                }
+            }
+            saved += target
+        }
+        onComplete(saved)
+    }
+
+    fun sendFiles(
+        context: Context,
+        host: String,
+        pin: String,
+        uris: List<Uri>,
+        onProgress: (Long, Long) -> Unit,
+        onComplete: () -> Unit,
+        onError: (String) -> Unit,
+        port: Int = DEFAULT_PORT
+    ) {
+        Thread {
+            try {
+                require(pin.length == 6 && pin.all { it.isDigit() }) { "PIN must be 6 digits" }
+                require(uris.isNotEmpty() && uris.size <= MAX_FILES) { "Select 1 to " + MAX_FILES + " files" }
+                val resolver = context.contentResolver
+                data class Source(val uri: Uri, val name: String, val size: Long)
+                val sources = uris.map { uri ->
+                    var name = "shared_file"
+                    var size = -1L
+                    resolver.query(uri, null, null, null, null)?.use { cursor ->
+                        if (cursor.moveToFirst()) {
+                            val nameCol = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                            val sizeCol = cursor.getColumnIndex(OpenableColumns.SIZE)
+                            if (nameCol >= 0) name = cursor.getString(nameCol) ?: name
+                            if (sizeCol >= 0 && !cursor.isNull(sizeCol)) size = cursor.getLong(sizeCol)
+                        }
+                    }
+                    require(size >= 0) { "File size unavailable: " + name }
+                    Source(uri, name.take(240), size)
+                }
+                Socket(host, port).use { socket ->
+                    socket.soTimeout = 60_000
+                    val output = DataOutputStream(BufferedOutputStream(socket.getOutputStream()))
+                    val input = DataInputStream(BufferedInputStream(socket.getInputStream()))
+                    output.writeInt(MAGIC)
+                    output.writeUTF(pin)
+                    output.writeInt(sources.size)
+                    sources.forEach { output.writeUTF(it.name); output.writeLong(it.size) }
+                    output.flush()
+                    require(input.readBoolean()) { "Receiver declined the transfer" }
+
+                    val total = sources.sumOf { it.size }
+                    var sent = 0L
+                    val buffer = ByteArray(BUFFER_SIZE)
+                    for (source in sources) {
+                        val stream = resolver.openInputStream(source.uri)
+                            ?: error("Cannot open " + source.name)
+                        stream.use { fileIn ->
+                            var remaining = source.size
+                            while (remaining > 0) {
+                                val read = fileIn.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
+                                require(read > 0) { "Could not read " + source.name }
+                                output.write(buffer, 0, read)
+                                remaining -= read
+                                sent += read
+                                onProgress(sent, total)
+                            }
+                        }
+                    }
+                    output.flush()
+                }
+                onComplete()
+            } catch (e: Exception) {
+                onError(e.message ?: "Transfer failed")
+            }
+        }.apply { name = "XferGo-Sender"; isDaemon = true }.start()
+    }
+}
