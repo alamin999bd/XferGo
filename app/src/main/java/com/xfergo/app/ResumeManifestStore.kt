@@ -139,7 +139,7 @@ class ResumeManifestStore(
         if (m.completed) {
             require(m.committedOffset == m.fileSize) { "Completed file has an incomplete offset" }
             require(m.completedFileName.isNotBlank() && m.completedFileName.length <= 240 &&
-                !m.completedFileName.contains('/') && !m.completedFileName.contains('\\\\') &&
+                !m.completedFileName.contains('/') && !m.completedFileName.contains('\\') &&
                 m.completedFileName.none { it.code < 32 || it.code == 127 }) { "Invalid completed file name" }
         } else require(m.completedFileName.isEmpty()) { "Unexpected completed file name" }
     }
