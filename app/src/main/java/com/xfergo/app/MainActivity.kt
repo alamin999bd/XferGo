@@ -357,8 +357,12 @@ private fun ReceiveScreen(onBack: () -> Unit) {
                     incoming = null; approveAction = null
                 } },
                 onError = { message -> MainHandler.post {
-                    serverError = message
-                    status = "Receiver stopped: $message"
+                    if (message.startsWith("LISTENER_STOPPED:")) {
+                        serverError = message.removePrefix("LISTENER_STOPPED:").trim()
+                        status = "Receiver stopped: $serverError"
+                    } else {
+                        status = message
+                    }
                 } },
                 expectedQrNonce = pairingSession.nonce,
                 expectedQrExpiryEpochSeconds = pairingSession.expiresAtEpochSeconds
