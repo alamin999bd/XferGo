@@ -54,6 +54,37 @@ class ResumeManifestStoreTest {
         catch (_: IllegalArgumentException) { }
     }
 
+    @Test fun persistsCompletedFileState() {
+        val store = ResumeManifestStore(temporaryFolder.newFolder())
+        val completed = manifest().copy(
+            committedOffset = manifest().fileSize,
+            completed = true,
+            completedFileName = "পরীক্ষা.pdf"
+        )
+        store.save(completed)
+        assertEquals(completed, store.load(completed.transferId))
+    }
+
+    @Test fun rejectsCompletedManifestWithPartialOffset() {
+        val store = ResumeManifestStore(temporaryFolder.newFolder())
+        try {
+            store.save(manifest().copy(completed = true, completedFileName = "done.bin"))
+            fail("Completed manifest with partial offset accepted")
+        } catch (_: IllegalArgumentException) { }
+    }
+
+    @Test fun rejectsCompletedManifestWithUnsafeFinalName() {
+        val store = ResumeManifestStore(temporaryFolder.newFolder())
+        try {
+            store.save(manifest().copy(
+                committedOffset = manifest().fileSize,
+                completed = true,
+                completedFileName = "../outside.bin"
+            ))
+            fail("Unsafe completed filename accepted")
+        } catch (_: IllegalArgumentException) { }
+    }
+
     @Test fun rejectsMalformedSourceDigest() {
         val store = ResumeManifestStore(temporaryFolder.newFolder())
         try {
