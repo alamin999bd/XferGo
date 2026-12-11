@@ -112,6 +112,35 @@ internal class SenderResumeStore(
             .sortedByDescending { it.createdAtMillis }
     }
 
+    /** Verify every persisted staged file before any reconnect attempt. */
+    fun verifyStagedSources(stagingDirectory: File, session: SenderResumeSession): Boolean {
+        return runCatching {
+            validate(session)
+            val root = stagingDirectory.canonicalFile
+            require(root.isDirectory)
+            session.sources.forEach { source ->
+                val file = File(root, source.stagedFileName).canonicalFile
+                require(file.parentFile == root && file.isFile)
+                require(file.length() == source.size)
+                val digest = java.security.MessageDigest.getInstance("SHA-256")
+                file.inputStream().buffered().use { input ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        require(read > 0)
+                        digest.update(buffer, 0, read)
+                    }
+                }
+                val expected = ByteArray(source.sha256Hex.length / 2) { index ->
+                    source.sha256Hex.substring(index * 2, index * 2 + 2).toInt(16).toByte()
+                }
+                require(java.security.MessageDigest.isEqual(digest.digest(), expected))
+            }
+            true
+        }.getOrDefault(false)
+    }
+
     @Synchronized
     fun delete(transferId: String) {
         if (isCanonicalUuid(transferId)) runCatching { recordFile(transferId).delete() }
