@@ -223,16 +223,33 @@ object LocalTransferEngine {
         onRequest(entries) { accepted -> approval.complete(accepted) }
         val accepted = approval.get(60, TimeUnit.SECONDS)
         receiverTask.setApproval(null)
-        output.writeBoolean(accepted)
+
+        // Check storage before accepting payload bytes so a low-storage device does not
+        // receive a partial file and waste the sender's time/data.
+        val directory = File(context.getExternalFilesDir(null), "Received").apply {
+            if (!exists() && !mkdirs()) error("Could not create XferGo Received folder")
+            require(isDirectory) { "XferGo Received path is not a directory" }
+        }
+        val totalBytes = entries.fold(0L) { total, entry -> Math.addExact(total, entry.size) }
+        val availableBytes = android.os.StatFs(directory.absolutePath).availableBytes
+        val rejectionReason = when {
+            !accepted -> "Transfer declined by receiver"
+            totalBytes > availableBytes -> "Not enough storage. Need " +
+                formatByteCount(totalBytes) + ", available " + formatByteCount(availableBytes) + "."
+            else -> null
+        }
+        output.writeBoolean(rejectionReason == null)
+        if (rejectionReason != null) output.writeUTF(rejectionReason)
         output.flush()
-        if (!accepted) return
+        if (rejectionReason != null) {
+            if (accepted) throw IllegalStateException(rejectionReason)
+            return
+        }
         // Keep the approved transfer socket open while the sender pauses/resumes.
         socket.soTimeout = 0
 
-        val directory = File(context.getExternalFilesDir(null), "Received").apply { mkdirs() }
         val saved = ArrayList<File>(count)
         val buffer = ByteArray(BUFFER_SIZE)
-        val totalBytes = entries.sumOf { it.size }
         var totalReceived = 0L
         val transferStartedAtNanos = System.nanoTime()
         for (entry in entries) {
@@ -339,9 +356,13 @@ object LocalTransferEngine {
                     sources.forEach { task.checkActive(); output.writeUTF(it.name); output.writeLong(it.size) }
                     output.flush()
                     task.checkActive()
-                    require(input.readBoolean()) { "Receiver declined the transfer" }
+                    val receiverAccepted = input.readBoolean()
+                    if (!receiverAccepted) {
+                        val reason = runCatching { input.readUTF() }.getOrDefault("Receiver declined the transfer")
+                        error(reason)
+                    }
 
-                    val total = sources.sumOf { it.size }
+                    val total = sources.fold(0L) { accumulated, source -> Math.addExact(accumulated, source.size) }
                     var sent = 0L
                     val transferStartedAtNanos = System.nanoTime()
                     val buffer = ByteArray(BUFFER_SIZE)
@@ -384,6 +405,13 @@ object LocalTransferEngine {
             }
         }.apply { name = "XferGo-Sender"; isDaemon = true }.start()
         return task
+    }
+
+    private fun formatByteCount(bytes: Long): String = when {
+        bytes >= 1024L * 1024L * 1024L -> String.format(java.util.Locale.ROOT, "%.2f GB", bytes / (1024.0 * 1024.0 * 1024.0))
+        bytes >= 1024L * 1024L -> String.format(java.util.Locale.ROOT, "%.2f MB", bytes / (1024.0 * 1024.0))
+        bytes >= 1024L -> String.format(java.util.Locale.ROOT, "%.1f KB", bytes / 1024.0)
+        else -> "$bytes B"
     }
 
     private fun safeReceivedFileName(original: String): String {
