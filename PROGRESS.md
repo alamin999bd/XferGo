@@ -68,3 +68,10 @@ Last updated: 2026-12-11
 1. Foundation and UI — completed for current prototype.
 2. Transfer features — LAN core, discovery, TLS and history implemented; listed gaps remain.
 3. Bug fixing, CI verification, device testing, signed Release APK and source ZIP.
+
+
+## Receiver-side progress update (2026-12-11)
+- Added receive callbacks for current filename, current-file bytes, aggregate bytes, average receive speed and estimated remaining time.
+- Receive screen now displays current-file and overall progress bars, received byte totals, speed and ETA while file data is arriving.
+- Completion sets progress to 100%; errors stop the active progress display.
+- Automated build verification is pending. This change has not been tested with two physical devices.
