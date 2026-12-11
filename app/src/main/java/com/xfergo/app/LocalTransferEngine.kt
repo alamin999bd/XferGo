@@ -37,15 +37,18 @@ object LocalTransferEngine {
         require(pin.length == 6 && pin.all { it.isDigit() }) { "PIN must be 6 digits" }
         val server = ServerSocket(port)
         Thread {
-            try {
-                server.use { listener ->
-                    listener.accept().use { socket ->
-                        socket.soTimeout = 60_000
-                        receiveOne(context.applicationContext, socket, pin, onRequest, onComplete)
+            server.use { listener ->
+                while (!listener.isClosed) {
+                    try {
+                        listener.accept().use { socket ->
+                            socket.soTimeout = 60_000
+                            receiveOne(context.applicationContext, socket, pin, onRequest, onComplete)
+                        }
+                    } catch (e: Exception) {
+                        if (listener.isClosed) break
+                        onError(e.message ?: "Receive failed")
                     }
                 }
-            } catch (e: Exception) {
-                if (!server.isClosed) onError(e.message ?: "Receive failed")
             }
         }.apply { name = "XferGo-Receiver"; isDaemon = true }.start()
         return server
