@@ -331,6 +331,13 @@ private fun ReceiveScreen(onBack: () -> Unit) {
     var incoming by remember { mutableStateOf<List<LocalTransferEngine.IncomingFile>?>(null) }
     var approveAction by remember { mutableStateOf<((Boolean) -> Unit)?>(null) }
     var received by remember { mutableStateOf<List<File>>(emptyList()) }
+    var receiveFileName by remember { mutableStateOf("") }
+    var receiveFileProgress by remember { mutableStateOf(0f) }
+    var receiveOverallProgress by remember { mutableStateOf(0f) }
+    var receiveProgressText by remember { mutableStateOf("") }
+    var receiveSpeedText by remember { mutableStateOf("") }
+    var receiveEtaText by remember { mutableStateOf("") }
+    var receiving by remember { mutableStateOf(false) }
     var serverError by remember { mutableStateOf<String?>(null) }
     val appContext = androidx.compose.ui.platform.LocalContext.current
     val certificateFingerprint = remember { runCatching { TlsIdentity.fingerprint(TlsIdentity.ensureIdentity(appContext)) }.getOrNull() }
@@ -357,13 +364,26 @@ private fun ReceiveScreen(onBack: () -> Unit) {
                     approveAction = respond
                     status = "Incoming transfer request. Review the files."
                 } },
+                onReceiveProgress = { fileName, fileBytes, fileTotal, allBytes, allTotal, speedBytesPerSecond, etaSeconds -> MainHandler.post {
+                    receiving = true
+                    receiveFileName = fileName
+                    receiveFileProgress = if (fileTotal > 0L) (fileBytes.toDouble() / fileTotal.toDouble()).toFloat().coerceIn(0f, 1f) else 0f
+                    receiveOverallProgress = if (allTotal > 0L) (allBytes.toDouble() / allTotal.toDouble()).toFloat().coerceIn(0f, 1f) else 0f
+                    receiveProgressText = "${formatSize(fileBytes)} / ${formatSize(fileTotal)} • Total ${formatSize(allBytes)} / ${formatSize(allTotal)}"
+                    receiveSpeedText = formatSpeed(speedBytesPerSecond)
+                    receiveEtaText = if (etaSeconds > 0L) "About ${formatDuration(etaSeconds)} remaining" else if (allBytes >= allTotal) "Finishing…" else "Calculating remaining time…"
+                } },
                 onComplete = { saved -> MainHandler.post {
+                    receiving = false
+                    receiveFileProgress = 1f
+                    receiveOverallProgress = 1f
                     saved.forEach { TransferHistoryStore.add(appContext, "Received", it.name, it.length(), "Completed") }
                     received = saved
                     status = "Received ${saved.size} file(s) successfully."
                     incoming = null; approveAction = null
                 } },
                 onError = { message -> MainHandler.post {
+                    receiving = false
                     if (message.startsWith("LISTENER_STOPPED:")) {
                         serverError = message.removePrefix("LISTENER_STOPPED:").trim()
                         status = "Receiver stopped: $serverError"
@@ -405,6 +425,24 @@ private fun ReceiveScreen(onBack: () -> Unit) {
         Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(20.dp)) {
             Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Icon(Icons.Default.CallReceived, null, tint = Cyan)
+                if (receiving) {
+                    Text("RECEIVING: $receiveFileName", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    LinearProgressIndicator(progress = { receiveFileProgress }, modifier = Modifier.fillMaxWidth(), color = Cyan)
+                    Text("Current file: $receiveProgressText", color = Muted, fontSize = 11.sp)
+                    Text("OVERALL TRANSFER", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    LinearProgressIndicator(progress = { receiveOverallProgress }, modifier = Modifier.fillMaxWidth(), color = Cyan)
+                    Text("${(receiveOverallProgress * 100).toInt()}% received", color = Color.White, fontSize = 12.sp)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Column {
+                            Text("RECEIVE SPEED", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            Text(receiveSpeedText, color = Cyan, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text("TIME LEFT", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            Text(receiveEtaText, color = Color.White, fontSize = 12.sp)
+                        }
+                    }
+                }
                 Text("Ready to receive", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 Text("Connect both phones to the same Wi-Fi network or turn on one phone's hotspot.", color = Muted)
                 Text("YOUR IP ADDRESS", color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
