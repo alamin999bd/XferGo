@@ -554,7 +554,7 @@ object LocalTransferEngine {
             } catch (e: Exception) {
                 // Preserve immutable staged sources only for transport I/O failures; explicit
                 // cancellation, receiver rejection and validation failures discard the session.
-                val interruptedByTransport = e is java.io.IOException && e !is InterruptedException
+                val interruptedByTransport = e is java.io.IOException && e !is javax.net.ssl.SSLException
                 if (!interruptedByTransport) {
                     savedTransferId?.let(senderResumeStore::delete)
                     preserveStagedSources = false
