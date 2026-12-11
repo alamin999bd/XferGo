@@ -71,7 +71,19 @@ object LocalTransferEngine {
 
     class TransferTask internal constructor() {
         private val cancelled = AtomicBoolean(false)
+        private val paused = AtomicBoolean(false)
         @Volatile private var activeSocket: Socket? = null
+
+        fun pause() { if (!cancelled.get()) paused.set(true) }
+        fun resume() { paused.set(false) }
+        fun isPaused(): Boolean = paused.get()
+
+        internal fun awaitIfPaused() {
+            while (paused.get()) {
+                checkActive()
+                Thread.sleep(100)
+            }
+        }
 
         fun cancel() {
             if (cancelled.compareAndSet(false, true)) {
@@ -214,6 +226,8 @@ object LocalTransferEngine {
         output.writeBoolean(accepted)
         output.flush()
         if (!accepted) return
+        // Keep the approved transfer socket open while the sender pauses/resumes.
+        socket.soTimeout = 0
 
         val directory = File(context.getExternalFilesDir(null), "Received").apply { mkdirs() }
         val saved = ArrayList<File>(count)
@@ -341,6 +355,7 @@ object LocalTransferEngine {
                             var remaining = source.size
                             while (remaining > 0) {
                                 task.checkActive()
+                                task.awaitIfPaused()
                                 val read = fileIn.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
                                 require(read > 0) { "Could not read " + source.name }
                                 output.write(buffer, 0, read)
