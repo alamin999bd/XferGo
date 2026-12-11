@@ -290,9 +290,11 @@ object LocalTransferEngine {
                                 remaining -= read
                                 sent += read
                                 val elapsedNanos = (System.nanoTime() - transferStartedAtNanos).coerceAtLeast(1L)
-                                val speedBytesPerSecond = (sent * 1_000_000_000L / elapsedNanos).coerceAtLeast(0L)
+                                val speedBytesPerSecond = ((sent.toDouble() * 1_000_000_000.0) / elapsedNanos.toDouble()).toLong().coerceAtLeast(0L)
                                 val remainingBytes = (total - sent).coerceAtLeast(0L)
-                                val etaSeconds = if (speedBytesPerSecond > 0L) remainingBytes / speedBytesPerSecond else 0L
+                                val etaSeconds = if (speedBytesPerSecond > 0L) {
+                                    remainingBytes / speedBytesPerSecond + if (remainingBytes % speedBytesPerSecond > 0L) 1L else 0L
+                                } else 0L
                                 onProgress(sent, total, speedBytesPerSecond, etaSeconds)
                             }
                         }
