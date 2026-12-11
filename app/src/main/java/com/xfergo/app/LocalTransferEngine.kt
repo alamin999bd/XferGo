@@ -8,6 +8,7 @@ import java.io.BufferedOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
+import java.io.FileInputStream
 import java.io.EOFException
 import java.net.Socket
 import javax.net.ssl.SSLServerSocket
@@ -329,13 +330,15 @@ object LocalTransferEngine {
     ): TransferTask {
         val task = TransferTask()
         Thread {
+            val stager = SourceStager(context.cacheDir)
+            val stagedSources = mutableListOf<SourceStager.StagedSource>()
             try {
                 task.checkActive()
                 require(pin.length == 6 && pin.all { it.isDigit() }) { "PIN must be 6 digits" }
                 require(uris.isNotEmpty() && uris.size <= MAX_FILES) { "Select 1 to " + MAX_FILES + " files" }
                 val resolver = context.contentResolver
-                data class Source(val uri: Uri, val name: String, val size: Long)
-                val sources = uris.map { uri ->
+                data class SourceMetadata(val uri: Uri, val name: String, val size: Long)
+                val sourceMetadata = uris.map { uri ->
                     task.checkActive()
                     var name = "shared_file"
                     var size = -1L
@@ -348,9 +351,16 @@ object LocalTransferEngine {
                         }
                     }
                     require(size >= 0) { "File size unavailable: " + name }
-                    Source(uri, name.take(240), size)
+                    SourceMetadata(uri, name.take(240), size)
                 }
                 task.checkActive()
+                val sources = sourceMetadata.map { metadata ->
+                    task.checkActive()
+                    val stream = resolver.openInputStream(metadata.uri) ?: error("Cannot open " + metadata.name)
+                    val staged = stager.stage(metadata.name, metadata.size, stream) { task.checkActive() }
+                    stagedSources += staged
+                    staged
+                }
                 require(receiverFingerprint.isNotBlank()) { "Receiver certificate fingerprint is required" }
                 fun connectPinned(): SSLSocket {
                     val rawSocket = Socket()
@@ -414,9 +424,8 @@ object LocalTransferEngine {
                     val buffer = ByteArray(BUFFER_SIZE)
                     for (source in sources) {
                         task.checkActive()
-                        val stream = resolver.openInputStream(source.uri) ?: error("Cannot open " + source.name)
                         val digest = MessageDigest.getInstance("SHA-256")
-                        stream.use { fileIn ->
+                        FileInputStream(source.file).use { fileIn ->
                             var remaining = source.size
                             while (remaining > 0) {
                                 task.checkActive()
@@ -435,7 +444,11 @@ object LocalTransferEngine {
                             }
                         }
                         task.checkActive()
-                        metadataOutput.write(digest.digest())
+                        val actualDigest = digest.digest()
+                        require(MessageDigest.isEqual(actualDigest, source.sha256)) {
+                            "Staged source changed before sending: " + source.name
+                        }
+                        metadataOutput.write(actualDigest)
                     }
                     metadataOutput.flush()
                 }
@@ -445,6 +458,8 @@ object LocalTransferEngine {
                 // Close whichever raw/TLS socket is still attached, including failures during TLS wrapping.
                 task.cancel()
                 onError(if (e is InterruptedException || taskCancelledMessage(e)) "Transfer cancelled" else e.message ?: "Transfer failed")
+            } finally {
+                stagedSources.forEach { stager.delete(it) }
             }
         }.apply { name = "XferGo-Sender"; isDaemon = true }.start()
         return task
