@@ -295,4 +295,178 @@ class TlsPinningSocketIntegrationTest {
     fun tlsPinnedPinAuthenticatedReceiverDeclineSendsNoPayload() {
         assertTrue(!runTlsPinPinAndApprovalExchange(receiverAccepts = false))
     }
+
+    @Test
+    fun pinnedTlsPinApprovalAndResumeHandshakeContinueFromDurableCheckpoint() {
+        val root = java.nio.file.Files.createTempDirectory("xfergo-secure-resume").toFile()
+        val received = java.io.File(root, "Received").apply { mkdirs() }
+        val metadata = java.io.File(root, "resume-metadata").apply { mkdirs() }
+        val store = ResumeManifestStore(metadata)
+        val identity = createIdentity()
+        val fingerprint = TlsIdentity.fingerprint(identity.certificate)
+        val transferId = java.util.UUID.randomUUID().toString()
+        val source = ByteArray(900) { index -> (index % 239).toByte() }
+        val sourceHash = java.security.MessageDigest.getInstance("SHA-256").digest(source)
+            .joinToString("") { "%02x".format(it) }
+        val request = ResumeHandshake.Request(
+            transferId,
+            fingerprint,
+            listOf(ResumeHandshake.FileIdentity(0, "secure-resume.bin", source.size.toLong(), sourceHash))
+        )
+        val firstChunkSize = 400
+        val listener = serverContext(identity).serverSocketFactory.createServerSocket(
+            0, 2, InetAddress.getByName("127.0.0.1")
+        ) as SSLServerSocket
+        val failure = AtomicReference<Throwable?>(null)
+        val serverPhase = AtomicReference("waiting for first secure connection")
+
+        val receiverThread = Thread {
+            try {
+                repeat(2) { connectionIndex ->
+                    listener.accept().use { raw ->
+                        val socket = raw as SSLSocket
+                        socket.soTimeout = 15_000
+                        serverPhase.set("TLS handshake #$connectionIndex")
+                        socket.startHandshake()
+                        val input = DataInputStream(BufferedInputStream(socket.getInputStream()))
+                        val output = DataOutputStream(BufferedOutputStream(socket.getOutputStream()))
+                        val header = TransferAdmission.authenticate(
+                            input, output, "123456",
+                            TransferAdmission.PinAttemptLimiter(),
+                            null, null, AtomicBoolean(false), 100
+                        )
+                        check(header.fileCount == 1)
+                        check(header.capabilities and TransferProtocol.RESUME_HANDSHAKE_CAPABILITY != 0)
+                        val receivedTransferId = input.readUTF()
+                        check(receivedTransferId == transferId)
+                        check(input.readUTF() == "secure-resume.bin")
+                        check(input.readLong() == source.size.toLong())
+
+                        val approval = ReceiverApprovalGate()
+                        approval.approve(true)
+                        output.writeBoolean(approval.await(2, java.util.concurrent.TimeUnit.SECONDS))
+                        output.flush()
+
+                        val receivedRequest = ResumeHandshake.readRequest(input)
+                        check(receivedRequest == request)
+                        val coordinator = ReceiverResumeCoordinator(received, store, fingerprint)
+                        val inspection = coordinator.inspect(receivedRequest)
+                        if (connectionIndex == 0) {
+                            check(inspection.response.decision == ResumeHandshake.Decision.START_NEW)
+                            ResumeHandshake.writeResponse(output, inspection.response, receivedRequest)
+                            val partialName = ".xfergo-$transferId.part"
+                            val partial = java.io.File(received, partialName)
+                            check(partial.createNewFile())
+                            val manifest = ResumeManifest(
+                                transferId, 0, "secure-resume.bin", source.size.toLong(), 0L,
+                                fingerprint, partialName, System.currentTimeMillis(), sourceHash
+                            )
+                            store.save(manifest)
+                            val writer = DurableChunkWriter(partial, store, manifest)
+                            val firstFrame = TransferChunkFrame.read(input)
+                            check(firstFrame.offset == 0L && firstFrame.fileIndex == 0)
+                            check(firstFrame.bytes.size == firstChunkSize)
+                            writer.append(0L, firstFrame.bytes)
+                            serverPhase.set("first durable chunk committed")
+                        } else {
+                            check(inspection.response.decision == ResumeHandshake.Decision.RESUME)
+                            check(inspection.response.offset == firstChunkSize.toLong())
+                            ResumeHandshake.writeResponse(output, inspection.response, receivedRequest)
+                            val manifest = inspection.manifest ?: error("Resume manifest missing")
+                            val partial = inspection.partialFile ?: error("Resume partial file missing")
+                            val writer = DurableChunkWriter(partial, store, manifest)
+                            writer.recoverAndVerify()
+                            val nextFrame = TransferChunkFrame.read(input)
+                            check(nextFrame.offset == firstChunkSize.toLong())
+                            check(nextFrame.fileIndex == 0)
+                            writer.append(nextFrame.offset, nextFrame.bytes)
+                            val senderDigest = ByteArray(32)
+                            input.readFully(senderDigest)
+                            val actualDigest = java.security.MessageDigest.getInstance("SHA-256")
+                                .digest(partial.readBytes())
+                            check(java.security.MessageDigest.isEqual(senderDigest, actualDigest))
+                            check(java.security.MessageDigest.isEqual(
+                                java.security.MessageDigest.getInstance("SHA-256").digest(source),
+                                actualDigest
+                            ))
+                            val finalFile = java.io.File(received, "secure-resume.bin")
+                            check(partial.renameTo(finalFile))
+                            val latest = store.load(transferId) ?: error("Completed manifest missing")
+                            store.save(latest.copy(
+                                committedOffset = source.size.toLong(),
+                                updatedAtMillis = System.currentTimeMillis(),
+                                completed = true,
+                                completedFileName = finalFile.name
+                            ))
+                            serverPhase.set("resumed file verified and finalized")
+                        }
+                    }
+                }
+            } catch (error: Throwable) {
+                failure.set(error)
+            } finally {
+                runCatching { listener.close() }
+            }
+        }
+        receiverThread.start()
+
+        fun connectAndAuthenticate(sendFirstChunk: Boolean) {
+            TlsIdentity.pinnedClientContext(fingerprint).socketFactory
+                .createSocket("127.0.0.1", listener.localPort).use { raw ->
+                    val socket = raw as SSLSocket
+                    socket.soTimeout = 15_000
+                    socket.startHandshake()
+                    val input = DataInputStream(BufferedInputStream(socket.getInputStream()))
+                    val output = DataOutputStream(BufferedOutputStream(socket.getOutputStream()))
+                    output.writeInt(0x58464731)
+                    output.writeUTF("")
+                    output.writeUTF("123456")
+                    TransferProtocol.writeVersionedHeader(
+                        output, 1,
+                        TransferProtocol.CHUNKED_TRANSFER_CAPABILITY or
+                            TransferProtocol.RESUME_HANDSHAKE_CAPABILITY,
+                        maxFiles = 100
+                    )
+                    output.flush()
+                    assertEquals(TransferProtocol.VERSIONED_HEADER_ACK, input.readUnsignedByte())
+                    output.writeUTF(transferId)
+                    output.writeUTF("secure-resume.bin")
+                    output.writeLong(source.size.toLong())
+                    output.flush()
+                    assertTrue(input.readBoolean())
+                    ResumeHandshake.writeRequest(output, request)
+                    val response = ResumeHandshake.readResponse(input, request)
+                    if (sendFirstChunk) {
+                        assertEquals(ResumeHandshake.Decision.START_NEW, response.decision)
+                        TransferChunkFrame.write(output, TransferChunkFrame.Frame(
+                            transferId, 0, 0L, source.copyOfRange(0, firstChunkSize)
+                        ))
+                    } else {
+                        assertEquals(ResumeHandshake.Decision.RESUME, response.decision)
+                        assertEquals(firstChunkSize.toLong(), response.offset)
+                        TransferChunkFrame.write(output, TransferChunkFrame.Frame(
+                            transferId, 0, firstChunkSize.toLong(),
+                            source.copyOfRange(firstChunkSize, source.size)
+                        ))
+                        output.write(java.security.MessageDigest.getInstance("SHA-256").digest(source))
+                    }
+                    output.flush()
+                }
+        }
+
+        connectAndAuthenticate(sendFirstChunk = true)
+        connectAndAuthenticate(sendFirstChunk = false)
+        receiverThread.join(15_000L)
+        assertTrue(
+            "Secure resume receiver timed out at " + serverPhase.get() + "; stack=" +
+                receiverThread.stackTrace.joinToString(" <- "),
+            !receiverThread.isAlive
+        )
+        failure.get()?.let { throw AssertionError("Secure resume socket test failed", it) }
+        val finalFile = java.io.File(received, "secure-resume.bin")
+        assertTrue(finalFile.isFile)
+        assertArrayEquals(source, finalFile.readBytes())
+        assertTrue(store.load(transferId)?.completed == true)
+        root.deleteRecursively()
+    }
 }
