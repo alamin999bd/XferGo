@@ -40,7 +40,7 @@ A successful CI run is not evidence that two devices can transfer files successf
 - [ ] Received Files screen can refresh, open, share, export and delete a test file.
 - [ ] Save to Downloads writes complete files under Downloads/XferGo on Android 10+; on Android 8/9 it opens the document picker fallback.
 - [ ] Received Files storage panel shows total received-file size and device available space accurately.
-- [ ] App can be closed and reopened without losing the device TLS identity.
+- [ ] App can be closed and reopened without losing a still-valid device TLS identity. Expired or incomplete identities rotate and require peers to scan the new fingerprint. [x] Certificate validity-window logic rejects not-yet-valid and expired certificates; Build #316 passed.
 
 ## C. Two-device LAN checks
 
