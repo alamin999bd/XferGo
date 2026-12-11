@@ -36,7 +36,8 @@ Both devices must be on the same Wi-Fi network or one phone's hotspot.
 - [ ] Sender pause/resume continues the same active transfer.
 - [ ] Sender cancel stops the transfer; receiver-side cancel removes the incomplete file and keeps listening.
 - [ ] Retry restarts the selected files from the beginning.
-- [ ] Corrupted or interrupted partial files are not retained.
+- [ ] Corrupted or interrupted partial files are not retained; verify hidden temporary `.part` files are deleted after a broken connection.
+- [ ] A received file becomes visible under its final name only after the complete SHA-256 check succeeds.
 - [ ] Five incorrect PIN attempts trigger the 60-second lockout.
 - [ ] A second sender can connect after the first session finishes.
 - [ ] Nearby discovery works across the chosen router/hotspot.
