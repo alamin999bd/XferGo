@@ -10,6 +10,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image as ComposeImage
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -31,6 +32,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -270,6 +272,15 @@ private fun ReceiveScreen(onBack: () -> Unit) {
     var serverError by remember { mutableStateOf<String?>(null) }
     val appContext = androidx.compose.ui.platform.LocalContext.current
     val certificateFingerprint = remember { runCatching { TlsIdentity.fingerprint(TlsIdentity.ensureIdentity(appContext)) }.getOrNull() }
+    var qrRefresh by remember { mutableIntStateOf(0) }
+    val pairingQr = remember(ip, pin, certificateFingerprint, qrRefresh) {
+        runCatching {
+            PairingQr.createBitmap(PairingQr.payload(PairingQr.Session(
+                host = ip ?: "", port = LocalTransferEngine.DEFAULT_PORT,
+                pin = pin, fingerprint = certificateFingerprint ?: ""
+            )))
+        }.getOrNull()
+    }
 
     DisposableEffect(pin) {
         var server: ServerSocket? = null
@@ -335,6 +346,14 @@ private fun ReceiveScreen(onBack: () -> Unit) {
                 Text("Copy this fingerprint to the sender device before connecting.", color = Muted, fontSize = 11.sp)
                 Text("PAIRING PIN", color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 Text(pin, color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Bold, letterSpacing = 6.sp)
+                Text("SCAN TO PAIR", color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                if (pairingQr != null) {
+                    ComposeImage(bitmap = pairingQr.asImageBitmap(), contentDescription = "XferGo pairing QR code", modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp))
+                    Text("QR contains your IP, port, PIN and TLS fingerprint. It expires after 5 minutes; share only with a trusted nearby device.", color = Muted, fontSize = 11.sp)
+                    OutlinedButton(onClick = { qrRefresh++ }, modifier = Modifier.fillMaxWidth()) { Text("Refresh pairing QR") }
+                } else {
+                    Text("QR unavailable. Check the Wi-Fi connection and TLS identity.", color = Color(0xFFFF9B9B), fontSize = 12.sp)
+                }
                 Text(status, color = if (serverError != null) Color(0xFFFF9B9B) else Muted)
             }
         }
