@@ -1,6 +1,6 @@
 # XferGo Durable Resume Protocol Plan
 
-Status: groundwork implemented; network resume not enabled.
+Status: network resume and sender Resume/Cancel UI are integrated; two-device acceptance testing remains pending.
 
 ## Goal
 Allow a sender to reconnect after Wi-Fi/hotspot interruption and continue an approved transfer from the last safely persisted byte offset, without exposing incomplete files as completed files.
@@ -30,14 +30,14 @@ Allow a sender to reconnect after Wi-Fi/hotspot interruption and continue an app
 ## Durable checkpoints
 - DurableChunkWriter is implemented in isolation.
 - It accepts sequential chunks up to 1 MiB, writes and fsyncs bytes before atomically saving the manifest offset, rejects wrong offsets and overrun, truncates uncommitted tails on recovery and hashes the committed prefix.
-- ResumeManifestStore persists validated metadata with atomic replacement, bounded record count and expiry.
+- ResumeManifestStore persists validated metadata with atomic replacement, bounded record count and expiry. Manifest format v2 also stores the full source SHA-256 digest, preventing a changed same-name/same-size file from reusing an old checkpoint.
 - Network integration must verify partial file identity, file size, receiver fingerprint, transfer ID and file index before writing.
 - At EOF, verify full SHA-256, fsync, then atomically rename the hidden partial file to its final collision-safe name.
 
 ## Security and abuse resistance
 - Resume negotiation only after TLS certificate pinning and PIN verification.
 - Re-check receiver approval on every reconnect.
-- Reject unknown/replayed transfer IDs, invalid file indexes, metadata mismatches, offsets outside [0,fileSize], arithmetic overflow and insufficient storage.
+- Reject unknown/replayed transfer IDs, invalid file indexes, metadata/digest mismatches, offsets outside [0,fileSize], arithmetic overflow and insufficient remaining storage.
 - Keep partial files in app-private Received storage; never accept sender paths.
 - Preserve existing PIN rate limiting and bounded incomplete-record retention.
 
@@ -54,11 +54,11 @@ Allow a sender to reconnect after Wi-Fi/hotspot interruption and continue an app
 4. [x] Isolated 1 MiB receiver chunk checkpoint writer.
 5. [x] Isolated bounded chunk-frame codec and six focused tests.
 6. [x] Advertise chunk capability after both network endpoints support it; implement per-file chunk framing in sender and receiver. CI verification is pending.
-7. [x] Add transfer ID to negotiated chunk session and per-frame metadata; persist sender source identity/hash and pinned peer details in SenderResumeStore. [ ] Validate and consume this record during reconnect.
-8. [ ] Add reconnect exchange, per-reconnect TLS/PIN/approval and resume-offset validation; reuse the persisted sender session only after validating every staged file against its recorded size and SHA-256.
-9. [x] Connect receiver checkpoint writer with per-chunk fsync, manifest offsets and full-file hash/atomic finalization. [ ] Load and verify saved checkpoints during reconnect.
-10. [ ] Add UI/history resume controls and interruption recovery tests.
+7. [x] Add transfer ID to negotiated chunk session and per-frame metadata; persist sender source identity/hash and pinned peer details in SenderResumeStore. Reconnect validates and consumes this record.
+8. [x] Add reconnect exchange, per-reconnect TLS/PIN/approval and resume-offset validation; reuse the persisted sender session only after validating every staged file against its recorded size and SHA-256.
+9. [x] Connect receiver checkpoint writer with per-chunk fsync, manifest offsets and full-file hash/atomic finalization; load and verify saved checkpoints during reconnect.
+10. [x] Add Send-screen Interrupted Transfers with Resume and Cancel controls. [ ] Add end-to-end socket and two-device interruption recovery tests.
 11. [ ] Run CI, review artifacts and perform two-device LAN acceptance tests.
 
 ## Current status
-The app currently supports pause/resume only while the same socket remains alive. Retry starts from byte zero. Manifest persistence, source staging, chunk checkpoint writing and chunk-frame encoding are tested groundwork. Durable byte-offset resume is not yet enabled in the network transfer engine.
+The app now has an integrated durable-resume path: interrupted sender sessions and immutable staged sources are persisted, the receiver checkpoint is validated against the same transfer ID, receiver fingerprint, file identity and SHA-256 digest, and the sender continues at the committed byte offset after a fresh PIN check and receiver approval. The Send screen exposes Resume and Cancel for saved sessions. Retry still starts from byte zero. Automated unit tests and CI are passing on the latest verified source; real two-device Wi-Fi/hotspot interruption tests have not yet been performed.
