@@ -560,4 +560,60 @@ class TlsPinningSocketIntegrationTest {
         assertFalse(TlsIdentity.isCertificateValidAt(certificate, certificate.notBefore.time - 1L))
         assertFalse(TlsIdentity.isCertificateValidAt(certificate, certificate.notAfter.time))
     }
+
+    @Test
+    fun invalidVersionedAcknowledgementDoesNotTriggerLegacyDowngrade() {
+        val identity = createIdentity()
+        val fingerprint = TlsIdentity.fingerprint(identity.certificate)
+        val listener = serverContext(identity).serverSocketFactory.createServerSocket(
+            0, 1, InetAddress.getByName("127.0.0.1")
+        ) as SSLServerSocket
+        val serverFailure = AtomicReference<Throwable?>(null)
+        val thread = Thread {
+            try {
+                listener.accept().use { raw ->
+                    val socket = raw as SSLSocket
+                    socket.startHandshake()
+                    val input = DataInputStream(BufferedInputStream(socket.getInputStream()))
+                    val output = DataOutputStream(BufferedOutputStream(socket.getOutputStream()))
+                    check(input.readInt() == 0x58464731)
+                    input.readUTF()
+                    input.readUTF()
+                    val header = TransferProtocol.readHeader(input, 100)
+                    check(!header.isLegacy)
+                    output.writeByte(0x00)
+                    output.flush()
+                }
+            } catch (error: Throwable) {
+                serverFailure.set(error)
+            } finally {
+                runCatching { listener.close() }
+            }
+        }
+        thread.start()
+        val initial = TlsIdentity.pinnedClientContext(fingerprint).socketFactory
+            .createSocket("127.0.0.1", listener.localPort) as SSLSocket
+        initial.startHandshake()
+        var reconnectCalled = false
+        try {
+            SenderProtocolNegotiator.negotiate(
+                initial, 1, "123456", null,
+                reconnectPinned = {
+                    reconnectCalled = true
+                    throw AssertionError("Invalid ACK must never downgrade")
+                },
+                checkActive = {}
+            )
+            fail("Invalid protocol ACK must be rejected")
+        } catch (_: IllegalArgumentException) {
+            // Expected: only pre-ACK EOF permits the legacy fallback.
+        } finally {
+            runCatching { initial.close() }
+        }
+        thread.join(10_000L)
+        assertFalse(thread.isAlive)
+        assertFalse(reconnectCalled)
+        assertEquals(null, serverFailure.get())
+        listener.close()
+    }
 }
