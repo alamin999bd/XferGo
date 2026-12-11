@@ -7,8 +7,7 @@ import java.util.UUID
 /**
  * Bounded wire frame for one durable-transfer chunk.
  *
- * This codec is groundwork only: LocalTransferEngine does not advertise or consume
- * chunked-transfer capability until both network endpoints are integrated.
+ * LocalTransferEngine uses this codec after TLS pinning and versioned capability negotiation.
  */
 internal object TransferChunkFrame {
     const val MARKER: Int = 0x58464331 // XFC1
