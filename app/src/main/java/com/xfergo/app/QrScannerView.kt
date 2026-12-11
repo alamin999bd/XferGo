@@ -29,7 +29,7 @@ fun QrScannerView(
     val controller = androidx.compose.runtime.remember(context) {
         LifecycleCameraController(context).apply {
             cameraSelector = CameraSelector.DEFAULT_BACK_CAMERA
-            setEnabledUseCases(CameraController.PREVIEW or CameraController.IMAGE_ANALYSIS)
+            setEnabledUseCases(CameraController.IMAGE_ANALYSIS)
         }
     }
     AndroidView(
