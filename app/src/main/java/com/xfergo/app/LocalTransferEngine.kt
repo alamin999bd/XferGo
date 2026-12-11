@@ -101,13 +101,16 @@ object LocalTransferEngine {
         val output = DataOutputStream(BufferedOutputStream(socket.getOutputStream()))
         require(input.readInt() == MAGIC) { "Unsupported XferGo connection" }
         val presentedQrNonce = input.readUTF()
-        if (presentedQrNonce.isNotEmpty()) {
+        val usesQrPairing = presentedQrNonce.isNotEmpty()
+        if (usesQrPairing) {
             require(expectedQrNonce != null && expectedQrExpiryEpochSeconds != null) { "This receiver has no active QR pairing session" }
             require(presentedQrNonce == expectedQrNonce) { "Pairing QR is no longer active. Scan the latest QR code." }
             require(System.currentTimeMillis() / 1000L <= expectedQrExpiryEpochSeconds) { "Pairing QR has expired. Scan the latest QR code." }
-            require(qrNonceConsumed.compareAndSet(false, true)) { "Pairing QR has already been used. Refresh the QR code." }
         }
         require(input.readUTF() == expectedPin) { "Incorrect pairing PIN" }
+        if (usesQrPairing) {
+            require(qrNonceConsumed.compareAndSet(false, true)) { "Pairing QR has already been used. Refresh the QR code." }
+        }
         val count = input.readInt()
         require(count in 1..MAX_FILES) { "Invalid file count" }
         val entries = ArrayList<IncomingFile>(count)
