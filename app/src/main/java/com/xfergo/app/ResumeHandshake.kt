@@ -7,8 +7,8 @@ import java.util.UUID
 /**
  * Strict authenticated-TLS resume negotiation payload.
  *
- * This codec is groundwork for reconnect integration. Callers must complete TLS
- * pinning, PIN verification and receiver approval before exchanging these records.
+ * Callers must complete TLS pinning, PIN verification and receiver approval before
+ * exchanging these records.
  */
 internal object ResumeHandshake {
     private const val MARKER = 0x58465248 // XFRH
@@ -18,7 +18,7 @@ internal object ResumeHandshake {
     private const val MAX_REASON_LENGTH = 512
 
     enum class Decision(val wireValue: Int) {
-        START_NEW(0), RESUME(1), REJECT(2);
+        START_NEW(0), RESUME(1), REJECT(2), COMPLETE(3);
 
         companion object {
             fun fromWire(value: Int): Decision =
@@ -135,6 +135,11 @@ internal object ResumeHandshake {
                     "Resume offset exceeds declared file size"
                 }
                 require(response.reason.isEmpty()) { "Unexpected resume response reason" }
+            }
+            Decision.COMPLETE -> {
+                require(response.fileIndex == request.files.size && response.offset == 0L && response.reason.isEmpty()) {
+                    "Invalid completed-transfer response"
+                }
             }
             Decision.REJECT -> {
                 require(response.fileIndex == -1 && response.offset == 0L) { "Invalid rejection response" }
