@@ -20,25 +20,31 @@ Last updated: 2026-12-11
 - [x] Android project and GitHub Actions Debug build workflow.
 - [x] JVM target mismatch fixed; initial Debug build succeeded.
 - [x] Send screen multi-file picker.
-- [x] Receive screen starter interface.
 - [x] Initial TCP LAN transfer protocol added (port 43821, six-digit shared PIN, receiver approval callback, streamed file bytes).
-- [ ] Wire the transfer engine into Send/Receive screens.
-- [ ] Add local IP display and pairing instructions.
-- [ ] Add transfer progress, cancellation, history, and integrity verification.
-- [ ] Add encrypted transport and QR/device discovery.
+- [x] Send UI connected to the LAN sender: receiver IP + six-digit PIN fields, send action, byte progress, completion/error status.
+- [x] Receive UI connected to the LAN receiver: generated six-digit PIN, local IPv4 display, port display, incoming-file approval dialog, received-file result.
+- [ ] Verify UI-connected transfer with a real second Android device.
+- [ ] Add robust retry/multiple sender sessions, cancellation, history, and integrity verification.
+- [ ] Add encrypted transport before production use.
+- [ ] Add QR pairing and nearby device discovery.
 - [ ] Online transfer.
 - [ ] Device-to-device testing on Samsung Galaxy M12 / Android 13.
 - [ ] Release APK and source ZIP.
 
 ## Transfer engine notes
-- Current engine is a first protocol layer only; UI is not connected to it yet.
-- Both phones must be on the same Wi-Fi or hotspot network for this first LAN stage.
-- The initial TCP transport is not encrypted. Do not use it for sensitive files on untrusted networks; encryption is required before production use.
+- Send/Receive UI now calls the TCP transfer engine. This is implementation progress, not proof of successful real-device transfer.
+- Both phones must be on the same Wi-Fi or hotspot network for this LAN stage.
+- Sender enters the receiver's displayed IP address and six-digit PIN.
+- Receiver must keep the Receive screen open and explicitly approve the incoming file list.
+- The initial TCP transport is not encrypted. The PIN authenticates the session but does not encrypt file contents. Do not use it for sensitive files on untrusted networks; encryption is required before production use.
 - Files are streamed in 64 KiB blocks and stored in the app's private external-files Received folder.
-- This first stage accepts one connection per receiver session. Discovery, QR pairing, retry/resume, and multi-device support are not implemented.
+- The receiver accepts one connection per session. Discovery, QR pairing, retry/resume, and multi-device support are not implemented.
+- IP discovery may not work on every hotspot/router configuration; manual IP entry is supported on the sender.
+- File sizes unavailable from a content provider are currently rejected by the sender.
+- No checksum verification is implemented yet.
 - Do not promise fixed transfer speeds; performance depends on devices and network conditions.
 - Never put private API keys or signing credentials in source code.
 
 ## Latest verified status
-- Latest verified UI build: commit 55f0428418eb9ce992f23723518e77ad59344cc6 (GitHub Actions Debug build succeeded).
-- New transfer engine commit: ee9de8d1e671b66ba3a66f484848a637b0a5de1b (build verification pending).
+- Transfer engine commit: ee9de8d1e671b66ba3a66f484848a637b0a5de1b (Debug build and artifact upload succeeded).
+- UI wiring commit: d6bf74c35c27134726a9be22bda50ff9ae18ca14 (GitHub Actions verification pending).
