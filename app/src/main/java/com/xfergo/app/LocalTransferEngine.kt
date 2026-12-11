@@ -113,6 +113,7 @@ object LocalTransferEngine {
         internal fun detach(socket: SSLSocket) { activeSocket.compareAndSet(socket, null) }
         internal fun setApproval(action: ((Boolean) -> Unit)?) { activeApproval.set(action) }
         internal fun wasCancelled(): Boolean = currentCancelled.getAndSet(false)
+        internal fun clearCancellation() { currentCancelled.set(false) }
     }
 
     fun startReceiver(
@@ -149,6 +150,7 @@ object LocalTransferEngine {
                             socket.soTimeout = 60_000
                             socket.startHandshake()
                             receiveOne(context.applicationContext, socket, pin, onRequest, onComplete, onReceiveProgress, expectedQrNonce, expectedQrExpiryEpochSeconds, qrNonceConsumed, pinAttemptLimiter, receiverTask)
+                            receiverTask.clearCancellation()
                         } catch (e: Exception) {
                             if (!listener.isClosed && !receiverTask.wasCancelled()) {
                                 onError("Connection failed: ${e.message ?: "Receive failed"}. Receiver is still listening.")
