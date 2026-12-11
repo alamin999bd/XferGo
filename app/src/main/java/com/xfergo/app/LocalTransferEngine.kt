@@ -20,6 +20,17 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import java.security.MessageDigest
 
+internal fun isAbandonedReceivePartialExpired(
+    lastModifiedMillis: Long,
+    nowMillis: Long,
+    retentionMillis: Long = TimeUnit.DAYS.toMillis(7)
+): Boolean {
+    require(retentionMillis > 0L)
+    return lastModifiedMillis > 0L &&
+        nowMillis >= lastModifiedMillis &&
+        nowMillis - lastModifiedMillis > retentionMillis
+}
+
 /**
  * TLS-protected LAN transfer. Both phones must share a Wi-Fi/hotspot network.
  * The receiver certificate fingerprint is verified by the sender before any protocol data is exchanged.
@@ -848,14 +859,15 @@ object LocalTransferEngine {
     }
 
     private fun cleanupAbandonedReceiveFiles(context: Context) {
-        // A process kill can leave an incomplete hidden .part file behind.
-        // Only remove old files at receiver startup; recent files may belong to a
-        // transfer that another process/session has not yet finished.
+        // Sender sessions and receiver checkpoints are retained for seven days.
+        // Keep partial payloads for the same period so a valid saved session is
+        // not made unrecoverable by an earlier 24-hour cleanup.
         val directory = File(context.getExternalFilesDir(null), "Received")
-        val cutoff = System.currentTimeMillis() - TimeUnit.HOURS.toMillis(24)
+        val now = System.currentTimeMillis()
         directory.listFiles()?.forEach { file ->
             if (file.isFile && file.name.startsWith(".xfergo-") &&
-                file.name.endsWith(".part") && file.lastModified() < cutoff
+                file.name.endsWith(".part") &&
+                isAbandonedReceivePartialExpired(file.lastModified(), now)
             ) {
                 runCatching { file.delete() }
             }
