@@ -32,8 +32,12 @@ internal object TransferAdmission {
         }
 
         @Synchronized
-        fun verify(presentedPin: String, expectedPin: String) {
-            ensureAllowed()
+        fun verify(
+            presentedPin: String,
+            expectedPin: String,
+            nowMillis: Long = System.currentTimeMillis()
+        ) {
+            ensureAllowed(nowMillis)
             val matches = MessageDigest.isEqual(
                 presentedPin.toByteArray(Charsets.UTF_8),
                 expectedPin.toByteArray(Charsets.UTF_8)
@@ -44,7 +48,7 @@ internal object TransferAdmission {
             }
             failedAttempts++
             if (failedAttempts >= MAX_PIN_ATTEMPTS) {
-                blockedUntilMillis = System.currentTimeMillis() + PIN_LOCKOUT_MILLIS
+                blockedUntilMillis = nowMillis + PIN_LOCKOUT_MILLIS
                 throw SecurityException("Too many incorrect PIN attempts. Receiver locked for 60 seconds.")
             }
             val remaining = MAX_PIN_ATTEMPTS - failedAttempts
