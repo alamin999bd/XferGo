@@ -33,7 +33,7 @@ Last updated: 2026-12-11
 - [x] Received Files manager: browse, open, share, export through Android document picker and delete; shows total received-file size and device available space. Build #102 succeeded.
 - [x] CI packages Debug APK and Source ZIP artifacts.
 - [x] Stable Release signing configuration and manual signed-release workflow prepared; requires four repository Actions secrets.
-- [x] Receive-side filename sanitization now preserves Unicode letters/marks (including Bangla), normalizes names to NFC, and still blocks path separators/control characters and leading-dot traversal names.
+- [x] Receive-side filename sanitization now preserves Unicode letters/marks (including Bangla), normalizes names to NFC, and still blocks path separators/control characters and leading-dot traversal names; Build #120 verified the implementation.
 - [x] Receiver checks available storage before accepting transfer payloads and returns a clear insufficient-space reason to the sender; aggregate file-size overflow is rejected safely. Builds #122–#124 succeeded; low-storage behavior still needs device validation.
 - [x] Receiver writes each incoming file to a unique hidden temporary file, flushes it to disk, verifies SHA-256, then renames it to the final filename. Interrupted or invalid files are deleted during normal error handling; abandoned `.part` files older than 24 hours are cleaned when the receiver starts.
 - [x] Added the first durable-resume implementation foundation: a private binary manifest store with strict transfer/file/offset/fingerprint validation, atomic file replacement, a 20-record cap, seven-day expiry, and stale temporary-metadata cleanup. Added unit tests for save/load, invalid offsets, unsafe filenames, expiry, deletion, canonical UUID enforcement, malformed partial-file IDs, truncated-manifest cleanup and the record cap. Manifest identifiers and partial-file UUID validation were tightened. This store is not yet connected to the transfer protocol; byte-offset resume is still not enabled.
@@ -48,6 +48,7 @@ Last updated: 2026-12-11
 - Build #88 succeeded and uploaded XferGo-debug (~28.9 MB) and XferGo-source (~28 KB) artifacts.
 - Earlier CI successes include Builds #34, #35, #36, #37, #40 retry, #52, #57, #58, #64, #67 and #72.
 - Build #138 (commit `8a123a2`) completed successfully: `testDebugUnitTest`, `assembleDebug`, Debug APK upload and Source ZIP packaging/upload all passed. This is the first CI run that executes the resume-manifest unit tests.
+- Build #143 (commit `c074ce6`) completed successfully: all resume-manifest unit tests, Debug APK build, Debug APK upload and Source ZIP packaging/upload passed. This includes canonical UUID, malformed partial-file UUID, truncated-manifest cleanup and incomplete-record-limit tests.
 - CI success verifies the automated unit tests, compilation and packaging only. It does not prove that two physical devices can connect or transfer files correctly.
 
 - [x] Prepared a backward-compatible, security-focused durable-resume protocol design in DURABLE_RESUME_PLAN.md.
@@ -56,7 +57,7 @@ Last updated: 2026-12-11
 ## Remaining work
 - [x] Sequential group sending to up to 10 receivers.
 - [ ] Simultaneous multi-device receiving/sending remains unimplemented.
-- [x] Preserve Unicode filenames safely on receive (code change committed; awaiting CI verification and later device validation).
+- [x] Preserve Unicode filenames safely on receive (Build #120 CI verification passed; real-device validation remains pending).
 - [x] Light theme and persistent dark/light theme switch.
 - [ ] Online/remote transfer; architecture and provider requirements are documented in REMOTE_TRANSFER_PLAN.md. No provider or credentials are configured.
 - [ ] Byte-offset resume after a broken connection. Manifest persistence groundwork and unit tests are committed, but protocol negotiation, chunk checkpoints, sender source reopening and reconnect handling remain to be implemented. Current pause/resume works only while the same connection remains alive; Retry starts from the beginning. Atomic temporary-file finalization now protects completed-file visibility, but it is not durable resume.
