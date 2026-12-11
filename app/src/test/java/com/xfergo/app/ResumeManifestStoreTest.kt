@@ -16,7 +16,7 @@ class ResumeManifestStoreTest {
         updated: Long = System.currentTimeMillis()
     ) = ResumeManifest(
         id, 0, "পরীক্ষা.pdf", size, offset, "ab".repeat(32),
-        ".xfergo-${UUID.randomUUID()}.part", updated
+        ".xfergo-${UUID.randomUUID()}.part", updated, "cd".repeat(32)
     )
 
     @Test fun savesAndLoadsManifest() {
@@ -52,6 +52,14 @@ class ResumeManifestStoreTest {
         assertNull(store.load(uppercaseId))
         try { store.save(manifest(id = uppercaseId)); fail("Uppercase transfer ID accepted") }
         catch (_: IllegalArgumentException) { }
+    }
+
+    @Test fun rejectsMalformedSourceDigest() {
+        val store = ResumeManifestStore(temporaryFolder.newFolder())
+        try {
+            store.save(manifest().copy(sourceSha256Hex = "not-a-digest"))
+            fail("Malformed source digest accepted")
+        } catch (_: IllegalArgumentException) { }
     }
 
     @Test fun rejectsMalformedPartialFileUuid() {
