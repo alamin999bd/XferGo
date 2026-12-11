@@ -45,43 +45,6 @@ object LocalTransferEngine {
 
     data class IncomingFile(val name: String, val size: Long)
 
-    private class PinAttemptLimiter {
-        private var failedAttempts = 0
-        private var blockedUntilMillis = 0L
-
-        @Synchronized
-        fun ensureAllowed(nowMillis: Long = System.currentTimeMillis()) {
-            if (nowMillis < blockedUntilMillis) {
-                val seconds = ((blockedUntilMillis - nowMillis + 999L) / 1000L).coerceAtLeast(1L)
-                throw SecurityException("Too many incorrect PIN attempts. Try again in $seconds seconds.")
-            }
-            if (blockedUntilMillis != 0L) {
-                failedAttempts = 0
-                blockedUntilMillis = 0L
-            }
-        }
-
-        @Synchronized
-        fun verify(presentedPin: String, expectedPin: String) {
-            ensureAllowed()
-            val matches = MessageDigest.isEqual(
-                presentedPin.toByteArray(Charsets.UTF_8),
-                expectedPin.toByteArray(Charsets.UTF_8)
-            )
-            if (matches) {
-                failedAttempts = 0
-                return
-            }
-            failedAttempts++
-            if (failedAttempts >= MAX_PIN_ATTEMPTS) {
-                blockedUntilMillis = System.currentTimeMillis() + PIN_LOCKOUT_MILLIS
-                throw SecurityException("Too many incorrect PIN attempts. Receiver locked for 60 seconds.")
-            }
-            val remaining = MAX_PIN_ATTEMPTS - failedAttempts
-            throw SecurityException("Incorrect pairing PIN. $remaining attempt(s) remaining before a 60-second lockout.")
-        }
-    }
-
     class TransferTask internal constructor() {
         private val cancelled = AtomicBoolean(false)
         private val paused = AtomicBoolean(false)
@@ -155,7 +118,7 @@ object LocalTransferEngine {
         require(pin.length == 6 && pin.all { it.isDigit() }) { "PIN must be 6 digits" }
         require((expectedQrNonce == null) == (expectedQrExpiryEpochSeconds == null)) { "QR nonce and expiry must be supplied together" }
         val qrNonceConsumed = AtomicBoolean(false)
-        val pinAttemptLimiter = PinAttemptLimiter()
+        val pinAttemptLimiter = TransferAdmission.PinAttemptLimiter()
         cleanupAbandonedReceiveFiles(context.applicationContext)
         val server = TlsIdentity.serverContext(context).serverSocketFactory.createServerSocket(port) as SSLServerSocket
         val receiverTask = ReceiverTask(server)
@@ -204,31 +167,21 @@ object LocalTransferEngine {
         expectedQrNonce: String?,
         expectedQrExpiryEpochSeconds: Long?,
         qrNonceConsumed: AtomicBoolean,
-        pinAttemptLimiter: PinAttemptLimiter,
+        pinAttemptLimiter: TransferAdmission.PinAttemptLimiter,
         receiverTask: ReceiverTask
     ) {
         val input = DataInputStream(BufferedInputStream(socket.getInputStream()))
         val output = DataOutputStream(BufferedOutputStream(socket.getOutputStream()))
-        pinAttemptLimiter.ensureAllowed()
-        require(input.readInt() == MAGIC) { "Unsupported XferGo connection" }
-        val presentedQrNonce = input.readUTF()
-        val usesQrPairing = presentedQrNonce.isNotEmpty()
-        if (usesQrPairing) {
-            require(expectedQrNonce != null && expectedQrExpiryEpochSeconds != null) { "This receiver has no active QR pairing session" }
-            require(presentedQrNonce == expectedQrNonce) { "Pairing QR is no longer active. Scan the latest QR code." }
-            require(System.currentTimeMillis() / 1000L <= expectedQrExpiryEpochSeconds) { "Pairing QR has expired. Scan the latest QR code." }
-        }
-        pinAttemptLimiter.verify(input.readUTF(), expectedPin)
-        // Parse and validate the complete version/count header before consuming a QR nonce.
-        // This keeps a malformed or unsupported protocol probe from burning a valid QR session.
-        val protocolHeader = TransferProtocol.readHeader(input, MAX_FILES)
-        if (!protocolHeader.isLegacy) {
-            output.writeByte(TransferProtocol.VERSIONED_HEADER_ACK)
-            output.flush()
-        }
-        if (usesQrPairing) {
-            require(qrNonceConsumed.compareAndSet(false, true)) { "Pairing QR has already been used. Refresh the QR code." }
-        }
+        val protocolHeader = TransferAdmission.authenticate(
+            input = input,
+            output = output,
+            expectedPin = expectedPin,
+            pinAttemptLimiter = pinAttemptLimiter,
+            expectedQrNonce = expectedQrNonce,
+            expectedQrExpiryEpochSeconds = expectedQrExpiryEpochSeconds,
+            qrNonceConsumed = qrNonceConsumed,
+            maxFiles = MAX_FILES
+        )
         val chunkedTransfer = protocolHeader.capabilities and TransferProtocol.CHUNKED_TRANSFER_CAPABILITY != 0
         val resumeHandshakeEnabled = protocolHeader.capabilities and TransferProtocol.RESUME_HANDSHAKE_CAPABILITY != 0
         val negotiatedTransferId = if (chunkedTransfer) input.readUTF().also { id ->
