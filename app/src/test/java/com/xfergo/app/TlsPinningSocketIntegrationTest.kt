@@ -1,5 +1,9 @@
 package com.xfergo.app
 
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
+import java.io.DataInputStream
+import java.io.DataOutputStream
 import java.math.BigInteger
 import java.net.InetAddress
 import java.security.KeyPair
@@ -8,6 +12,7 @@ import java.security.KeyStore
 import java.security.SecureRandom
 import java.security.cert.X509Certificate
 import java.util.Date
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import javax.net.ssl.KeyManagerFactory
 import javax.net.ssl.SSLContext
@@ -187,5 +192,98 @@ class TlsPinningSocketIntegrationTest {
             runCatching { listener.close() }
             thread.join(5_000L)
         }
+    }
+
+    private fun runTlsPinPinAndApprovalExchange(receiverAccepts: Boolean): Boolean {
+        val identity = createIdentity()
+        val fingerprint = TlsIdentity.fingerprint(identity.certificate)
+        val listener = serverContext(identity).serverSocketFactory.createServerSocket(
+            0, 1, InetAddress.getByName("127.0.0.1")
+        ) as SSLServerSocket
+        val serverFailure = AtomicReference<Throwable?>(null)
+        val receivedPayload = AtomicReference<ByteArray?>(null)
+        val thread = Thread {
+            try {
+                listener.accept().use { raw ->
+                    val socket = raw as SSLSocket
+                    socket.soTimeout = 5_000
+                    socket.startHandshake()
+                    val input = DataInputStream(BufferedInputStream(socket.getInputStream()))
+                    val output = DataOutputStream(BufferedOutputStream(socket.getOutputStream()))
+                    val header = TransferAdmission.authenticate(
+                        input, output, "123456",
+                        TransferAdmission.PinAttemptLimiter(),
+                        null, null, AtomicBoolean(false), 100
+                    )
+                    check(header.fileCount == 1)
+                    val fileName = input.readUTF()
+                    val fileSize = input.readLong()
+                    check(fileName == "approval-test.bin" && fileSize == 3L)
+                    val gate = ReceiverApprovalGate()
+                    // This represents the receiver UI callback completing its one-shot decision.
+                    gate.approve(receiverAccepts)
+                    val accepted = gate.await(1, java.util.concurrent.TimeUnit.SECONDS)
+                    output.writeBoolean(accepted)
+                    output.flush()
+                    if (accepted) {
+                        val bytes = ByteArray(fileSize.toInt())
+                        input.readFully(bytes)
+                        receivedPayload.set(bytes)
+                        check(bytes.contentEquals(byteArrayOf(0x41, 0x42, 0x43)))
+                    }
+                }
+            } catch (error: Throwable) {
+                serverFailure.set(error)
+            } finally {
+                runCatching { listener.close() }
+            }
+        }
+        thread.start()
+        try {
+            TlsIdentity.pinnedClientContext(fingerprint).socketFactory
+                .createSocket("127.0.0.1", listener.localPort).use { raw ->
+                    val socket = raw as SSLSocket
+                    socket.soTimeout = 5_000
+                    socket.startHandshake()
+                    val input = DataInputStream(BufferedInputStream(socket.getInputStream()))
+                    val output = DataOutputStream(BufferedOutputStream(socket.getOutputStream()))
+                    output.writeInt(0x58464731)
+                    output.writeUTF("")
+                    output.writeUTF("123456")
+                    TransferProtocol.writeVersionedHeader(output, 1, maxFiles = 100)
+                    output.flush()
+                    assertEquals(TransferProtocol.VERSIONED_HEADER_ACK, input.readUnsignedByte())
+                    output.writeUTF("approval-test.bin")
+                    output.writeLong(3L)
+                    output.flush()
+                    val accepted = input.readBoolean()
+                    if (accepted) {
+                        output.write(byteArrayOf(0x41, 0x42, 0x43))
+                        output.flush()
+                    }
+                    thread.join(5_000L)
+                    assertTrue("Combined TLS/PIN/approval server timed out", !thread.isAlive)
+                    assertEquals(null, serverFailure.get())
+                    if (accepted) {
+                        assertTrue(receivedPayload.get()?.contentEquals(byteArrayOf(0x41, 0x42, 0x43)) == true)
+                    } else {
+                        assertEquals(null, receivedPayload.get())
+                    }
+                    return accepted
+                }
+        } finally {
+            runCatching { listener.close() }
+            thread.join(5_000L)
+        }
+    }
+
+    @Test
+    fun tlsPinnedPinAuthenticatedReceiverApprovalAllowsPayload() {
+        assertTrue(runTlsPinPinAndApprovalExchange(receiverAccepts = true))
+    }
+
+    @Test
+    fun tlsPinnedPinAuthenticatedReceiverDeclineSendsNoPayload() {
+        assertTrue(!runTlsPinPinAndApprovalExchange(receiverAccepts = false))
     }
 }
