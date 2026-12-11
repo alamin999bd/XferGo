@@ -353,7 +353,8 @@ private fun SendScreen(files: List<PickedFile>, onBack: () -> Unit, onFilesPicke
                                                 sending = false; transferPaused = false; retryAvailable = false; sendTask = null
                                                 status = "Resume failed: $error"
                                                 refreshPendingSessions()
-                                            } }
+                                            } },
+                                            hostOverride = receiverIp.takeIf { it.isNotBlank() }
                                         )
                                     }
                                 },
