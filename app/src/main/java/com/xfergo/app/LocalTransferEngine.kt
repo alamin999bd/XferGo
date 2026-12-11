@@ -27,8 +27,47 @@ object LocalTransferEngine {
     private const val MAGIC = 0x58464731
     private const val MAX_FILES = 100
     private const val BUFFER_SIZE = 64 * 1024
+    private const val MAX_PIN_ATTEMPTS = 5
+    private const val PIN_LOCKOUT_MILLIS = 60_000L
 
     data class IncomingFile(val name: String, val size: Long)
+
+    private class PinAttemptLimiter {
+        private var failedAttempts = 0
+        private var blockedUntilMillis = 0L
+
+        @Synchronized
+        fun ensureAllowed(nowMillis: Long = System.currentTimeMillis()) {
+            if (nowMillis < blockedUntilMillis) {
+                val seconds = ((blockedUntilMillis - nowMillis + 999L) / 1000L).coerceAtLeast(1L)
+                throw SecurityException("Too many incorrect PIN attempts. Try again in $seconds seconds.")
+            }
+            if (blockedUntilMillis != 0L) {
+                failedAttempts = 0
+                blockedUntilMillis = 0L
+            }
+        }
+
+        @Synchronized
+        fun verify(presentedPin: String, expectedPin: String) {
+            ensureAllowed()
+            val matches = MessageDigest.isEqual(
+                presentedPin.toByteArray(Charsets.UTF_8),
+                expectedPin.toByteArray(Charsets.UTF_8)
+            )
+            if (matches) {
+                failedAttempts = 0
+                return
+            }
+            failedAttempts++
+            if (failedAttempts >= MAX_PIN_ATTEMPTS) {
+                blockedUntilMillis = System.currentTimeMillis() + PIN_LOCKOUT_MILLIS
+                throw SecurityException("Too many incorrect PIN attempts. Receiver locked for 60 seconds.")
+            }
+            val remaining = MAX_PIN_ATTEMPTS - failedAttempts
+            throw SecurityException("Incorrect pairing PIN. $remaining attempt(s) remaining before a 60-second lockout.")
+        }
+    }
 
     class TransferTask internal constructor() {
         private val cancelled = AtomicBoolean(false)
@@ -67,6 +106,7 @@ object LocalTransferEngine {
         require(pin.length == 6 && pin.all { it.isDigit() }) { "PIN must be 6 digits" }
         require((expectedQrNonce == null) == (expectedQrExpiryEpochSeconds == null)) { "QR nonce and expiry must be supplied together" }
         val qrNonceConsumed = AtomicBoolean(false)
+        val pinAttemptLimiter = PinAttemptLimiter()
         val server = TlsIdentity.serverContext(context).serverSocketFactory.createServerSocket(port) as SSLServerSocket
         Thread {
             server.use { listener ->
@@ -75,7 +115,7 @@ object LocalTransferEngine {
                         (listener.accept() as SSLSocket).use { socket ->
                             socket.soTimeout = 60_000
                             socket.startHandshake()
-                            receiveOne(context.applicationContext, socket, pin, onRequest, onComplete, expectedQrNonce, expectedQrExpiryEpochSeconds, qrNonceConsumed)
+                            receiveOne(context.applicationContext, socket, pin, onRequest, onComplete, expectedQrNonce, expectedQrExpiryEpochSeconds, qrNonceConsumed, pinAttemptLimiter)
                         }
                     } catch (e: Exception) {
                         if (listener.isClosed) break
@@ -95,10 +135,12 @@ object LocalTransferEngine {
         onComplete: (List<File>) -> Unit,
         expectedQrNonce: String?,
         expectedQrExpiryEpochSeconds: Long?,
-        qrNonceConsumed: AtomicBoolean
+        qrNonceConsumed: AtomicBoolean,
+        pinAttemptLimiter: PinAttemptLimiter
     ) {
         val input = DataInputStream(BufferedInputStream(socket.getInputStream()))
         val output = DataOutputStream(BufferedOutputStream(socket.getOutputStream()))
+        pinAttemptLimiter.ensureAllowed()
         require(input.readInt() == MAGIC) { "Unsupported XferGo connection" }
         val presentedQrNonce = input.readUTF()
         val usesQrPairing = presentedQrNonce.isNotEmpty()
@@ -107,7 +149,7 @@ object LocalTransferEngine {
             require(presentedQrNonce == expectedQrNonce) { "Pairing QR is no longer active. Scan the latest QR code." }
             require(System.currentTimeMillis() / 1000L <= expectedQrExpiryEpochSeconds) { "Pairing QR has expired. Scan the latest QR code." }
         }
-        require(input.readUTF() == expectedPin) { "Incorrect pairing PIN" }
+        pinAttemptLimiter.verify(input.readUTF(), expectedPin)
         if (usesQrPairing) {
             require(qrNonceConsumed.compareAndSet(false, true)) { "Pairing QR has already been used. Refresh the QR code." }
         }
