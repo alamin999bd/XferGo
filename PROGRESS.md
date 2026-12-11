@@ -28,7 +28,8 @@ Last updated: 2026-12-11
 - [x] Add sender-side cancellation with active socket closure and chunk-boundary checks. Retry/resume and transfer history remain pending.
 - [x] Add per-file SHA-256 integrity verification; receiver deletes a file whose checksum does not match.
 - [ ] Add encrypted transport before production use.
-- [ ] Add QR pairing and nearby device discovery.
+- [ ] Add QR pairing (not implemented yet).
+- [x] Add same-network nearby device discovery using Android NSD/mDNS; manual IP entry remains available as fallback.
 - [ ] Online transfer.
 - [ ] Device-to-device testing on Samsung Galaxy M12 / Android 13.
 - [ ] Release APK and source ZIP.
@@ -40,7 +41,7 @@ Last updated: 2026-12-11
 - Receiver must keep the Receive screen open and explicitly approve the incoming file list.
 - The initial TCP transport is not encrypted. The PIN authenticates the session but does not encrypt file contents. Do not use it for sensitive files on untrusted networks; encryption is required before production use.
 - Files are streamed in 64 KiB blocks and stored in the app's private external-files Received folder.
-- The receiver now loops and accepts subsequent sender sessions sequentially while the Receive screen remains open. The sender now exposes a Cancel transfer action; it closes the active socket and checks cancellation between streamed chunks. Discovery, QR pairing, and retry/resume are not implemented. Transfer history now stores file metadata and outcomes locally (up to 200 entries), without storing file contents.
+- The receiver now loops and accepts subsequent sender sessions sequentially while the Receive screen remains open. The sender now exposes a Cancel transfer action; it closes the active socket and checks cancellation between streamed chunks. Nearby discovery is implemented with Android NSD/mDNS: a receiving device advertises its TCP service, and a sender can discover and select its host address. This does not bypass the six-digit PIN or receiver approval. QR pairing and retry/resume are not implemented. Transfer history now stores file metadata and outcomes locally (up to 200 entries), without storing file contents.
 - IP discovery may not work on every hotspot/router configuration; manual IP entry is supported on the sender.
 - File sizes unavailable from a content provider are currently rejected by the sender.
 - Each transferred file now carries a SHA-256 digest; the receiver verifies it before marking the file as received and deletes a mismatched partial/corrupt file.
@@ -57,3 +58,7 @@ Last updated: 2026-12-11
 - SHA-256 integrity implementation commit: a0ab162b048d446d3cc6757a1e1fd20c9832b38a (build verification pending).
 - Transfer engine commit: ee9de8d1e671b66ba3a66f484848a637b0a5de1b (Debug build and artifact upload succeeded).
 - UI wiring commit: d6bf74c35c27134726a9be22bda50ff9ae18ca14 (GitHub Actions verification pending).
+
+
+## Latest implementation update
+- Added `NsdPeerDiscovery.kt` and wired receiver advertising plus sender-side nearby-device search/selection. This is code-level implementation only; discovery across real phones/hotspots still needs device testing. The transfer protocol remains unencrypted, so this is not yet a production-ready release.
