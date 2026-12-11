@@ -79,12 +79,13 @@ private fun XferGoApp(context: Context) {
         "send" -> SendScreen(pickedFiles, { screen = "home" }, { pickedFiles = it }, context)
         "receive" -> ReceiveScreen { screen = "home" }
         "history" -> HistoryScreen(context, { screen = "home" })
-        else -> HomeScreen({ screen = "send" }, { screen = "receive" }, { screen = "history" })
+        "received" -> ReceivedFilesScreen(context, { screen = "home" })
+        else -> HomeScreen({ screen = "send" }, { screen = "receive" }, { screen = "history" }, { screen = "received" })
     }
 }
 
 @Composable
-private fun HomeScreen(onSend: () -> Unit, onReceive: () -> Unit, onHistory: () -> Unit) {
+private fun HomeScreen(onSend: () -> Unit, onReceive: () -> Unit, onHistory: () -> Unit, onReceived: () -> Unit) {
     Surface(Modifier.fillMaxSize(), color = Navy) {
         Column(Modifier.fillMaxSize().padding(22.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -111,6 +112,12 @@ private fun HomeScreen(onSend: () -> Unit, onReceive: () -> Unit, onHistory: () 
                 }
             }
             Text("QUICK ACCESS", color = Cyan, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Card(onClick = onReceived, colors = CardDefaults.cardColors(containerColor = Panel)) {
+                Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.FolderOpen, null, tint = Cyan); Text("  Received files", color = Color.White)
+                    Spacer(Modifier.weight(1f)); Text("Browse", color = Cyan, fontSize = 12.sp)
+                }
+            }
             Card(onClick = onHistory, colors = CardDefaults.cardColors(containerColor = Panel)) {
                 Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.History, null, tint = Cyan); Text("  Transfer history", color = Color.White)
