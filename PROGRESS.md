@@ -34,6 +34,7 @@ Last updated: 2026-12-11
 - Sender QR scanner added with CameraX + ML Kit; scanner validates scheme/version, exact field set, IPv4, fixed port, six-digit PIN, SHA-256 fingerprint, UUID nonce and five-minute expiry before filling fields. Receiver now verifies the scanned nonce against the active receiver session, enforces its own expiry, and accepts each QR nonce only once. Editing connection fields switches back to manual PIN + TLS fingerprint mode.
 - Build #57 succeeded after QR nonce binding and single-use enforcement.
 - Build #58 succeeded for receiver-side PIN rate limiting (commit `7e468536`): five incorrect PIN attempts trigger a 60-second lockout; successful PIN verification resets the failure counter.
+- Transfer speed and estimated-time display implemented in commits `ace974db` (engine callback) and `ee2b5d92` (UI); CI build pending.
 - CI success confirms compilation/package build only; it does not prove two-device runtime interoperability.
 
 ## Not implemented / remaining
@@ -41,7 +42,7 @@ Last updated: 2026-12-11
 - [x] Sender QR scanning and strict format/expiry validation before populating connection fields.
 - [x] Bind QR nonce to the active receiver session: the receiver checks the current nonce and server-side expiry before PIN/file metadata, consumes the QR token once, and refresh invalidates the previous session. Manual IP + PIN + TLS fingerprint connections remain available without a QR nonce.
 - [ ] Pause/resume and retry of interrupted transfers.
-- [ ] Transfer speed display.
+- [x] Transfer speed display: sender reports average throughput from bytes sent and elapsed transfer time, plus an estimated time remaining; shown alongside the progress bar. CI build pending and actual-device speed/ETA accuracy still requires testing.
 - [ ] Simultaneous multi-device/group sending.
 - [ ] In-app Received file browser, open/share/export to public Downloads.
 - [ ] Online/remote transfer.
