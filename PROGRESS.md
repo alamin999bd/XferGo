@@ -42,7 +42,8 @@ Last updated: 2026-12-11
 - CI success verifies compilation and packaging only. It does not prove that two physical devices can connect or transfer files correctly.
 
 ## Remaining work
-- [x] Sequential group sending to up to 10 receivers. [ ] Simultaneous multi-device receiving/sending remains unimplemented.
+- [x] Sequential group sending to up to 10 receivers.
+- [ ] Simultaneous multi-device receiving/sending remains unimplemented.
 - [ ] Online/remote transfer; architecture and provider requirements are documented in REMOTE_TRANSFER_PLAN.md. No provider or credentials are configured.
 - [ ] Byte-offset resume after a broken connection. Current pause/resume works only while the same connection remains alive; Retry starts from the beginning.
 - [ ] Physical-device verification: install/launch, QR camera scan, NSD discovery, hotspot compatibility, TLS fingerprint mismatch, correct/incorrect PIN, cancel, pause/resume, retry, large files and Received Files operations.
