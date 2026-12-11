@@ -17,6 +17,7 @@ A successful CI run is not evidence that two devices can transfer files successf
 - [x] Build #222: receiver resume coordinator, manifest v2 source-digest binding, protocol capability tests, all unit tests, Debug APK and Source ZIP passed/uploaded.
 - [x] Build #226: integrated durable-resume implementation and documentation passed unit tests, Debug APK build and artifact packaging/upload.
 - [x] Build #240: manifest v3 completed-file checkpoint, multi-file resume advancement, final COMPLETE response, all unit tests, Debug APK build and APK/Source ZIP artifact uploads passed.
+- [x] Build #248: loopback socket disconnect/reconnect resumes from a durable chunk offset, verifies the complete file SHA-256, finalizes the file, and passes unit tests plus Debug APK/Source ZIP packaging.
 - [x] Resume manifest format v3 stores the full source SHA-256 identity and completed-file state; malformed/truncated metadata, invalid digests, unsafe completed names and incomplete completed offsets are rejected by unit tests.
 - [x] Network protocol is integrated with the chunk checkpoint writer and reconnect handshake; this is no longer isolated groundwork.
 - [x] Protocol header unit tests cover legacy count boundaries, version-2 parsing, unsupported version, unknown capability flags, resume-capability dependency and invalid file-count bounds.
@@ -25,6 +26,7 @@ A successful CI run is not evidence that two devices can transfer files successf
 - [x] Resume sender re-verifies staged file sizes and SHA-256 before reconnect; receiver validates transfer ID, TLS fingerprint, file index/name/size/digest and committed offset.
 - [x] Receiver re-hashes already-finalized files on reconnect and advances to the next file, or returns COMPLETE when the entire multi-file batch is already finalized.
 - [ ] Fault-injection tests for interrupted atomic manifest replacement and process death between file finalization and next-file checkpoint.
+- [x] Loopback socket integration test covers disconnect after a committed chunk, reconnect with the same transfer ID, resume from the saved offset and full-file integrity verification. [ ] Full LocalTransferEngine TLS/approval integration and process-death fault injection remain pending.
 - [ ] QR-based first attempt followed by legacy retry succeeds with PIN and pinned identity; replayed/expired QR remains rejected on the first attempt.
 - [ ] Verify sender/receiver protocol v2 and durable-resume interoperability on two physical Android devices and with an older installed receiver APK.
 
