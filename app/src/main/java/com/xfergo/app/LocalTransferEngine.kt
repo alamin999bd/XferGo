@@ -538,23 +538,26 @@ object LocalTransferEngine {
                     }
 
                     val total = sources.fold(0L) { accumulated, source -> Math.addExact(accumulated, source.size) }
-                    val resumeRequest = ResumeHandshake.Request(
-                        transferId = transferId,
-                        receiverFingerprint = receiverFingerprint,
-                        files = sources.mapIndexed { index, source ->
-                            ResumeHandshake.FileIdentity(
-                                index, safeReceivedFileName(source.name), source.size,
-                                source.sha256.joinToString("") { byte -> "%02x".format(byte) }
-                            )
+                    val resumeResponse = if (useChunkedProtocol) {
+                        val resumeRequest = ResumeHandshake.Request(
+                            transferId = transferId,
+                            receiverFingerprint = receiverFingerprint,
+                            files = sources.mapIndexed { index, source ->
+                                ResumeHandshake.FileIdentity(
+                                    index, safeReceivedFileName(source.name), source.size,
+                                    source.sha256.joinToString("") { byte -> "%02x".format(byte) }
+                                )
+                            }
+                        )
+                        ResumeHandshake.writeRequest(metadataOutput, resumeRequest)
+                        ResumeHandshake.readResponse(responseInput, resumeRequest).also { response ->
+                            require(response.decision != ResumeHandshake.Decision.REJECT) {
+                                response.reason.ifBlank { "Receiver rejected resume request" }
+                            }
                         }
-                    )
-                    ResumeHandshake.writeRequest(metadataOutput, resumeRequest)
-                    val resumeResponse = ResumeHandshake.readResponse(responseInput, resumeRequest)
-                    require(resumeResponse.decision != ResumeHandshake.Decision.REJECT) {
-                        resumeResponse.reason.ifBlank { "Receiver rejected resume request" }
-                    }
-                    val resumeFileIndex = if (resumeResponse.decision == ResumeHandshake.Decision.RESUME) resumeResponse.fileIndex else 0
-                    val resumeOffset = if (resumeResponse.decision == ResumeHandshake.Decision.RESUME) resumeResponse.offset else 0L
+                    } else null
+                    val resumeFileIndex = resumeResponse?.takeIf { it.decision == ResumeHandshake.Decision.RESUME }?.fileIndex ?: 0
+                    val resumeOffset = resumeResponse?.takeIf { it.decision == ResumeHandshake.Decision.RESUME }?.offset ?: 0L
                     var sent = sources.take(resumeFileIndex).sumOf { it.size } + resumeOffset
                     val transferStartedAtNanos = System.nanoTime()
                     val buffer = ByteArray(if (useChunkedProtocol) TransferChunkFrame.MAX_CHUNK_BYTES else BUFFER_SIZE)
