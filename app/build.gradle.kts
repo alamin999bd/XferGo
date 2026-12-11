@@ -4,6 +4,11 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val xferGoKeystorePath = System.getenv("XFERGO_KEYSTORE_PATH")
+val xferGoKeystorePassword = System.getenv("XFERGO_KEYSTORE_PASSWORD")
+val xferGoKeyAlias = System.getenv("XFERGO_KEY_ALIAS")
+val xferGoKeyPassword = System.getenv("XFERGO_KEY_PASSWORD")
+
 android {
     namespace = "com.xfergo.app"
     compileSdk = 35
@@ -21,6 +26,22 @@ android {
     }
     kotlinOptions {
         jvmTarget = "17"
+    }
+    signingConfigs {
+        create("release") {
+            if (!xferGoKeystorePath.isNullOrBlank()) {
+                storeFile = file(xferGoKeystorePath)
+                storePassword = xferGoKeystorePassword
+                keyAlias = xferGoKeyAlias
+                keyPassword = xferGoKeyPassword
+            }
+        }
+    }
+    buildTypes {
+        getByName("release") {
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("release")
+        }
     }
     buildFeatures { compose = true }
 }
