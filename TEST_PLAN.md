@@ -27,6 +27,7 @@ A successful CI run is not evidence that two devices can transfer files successf
 - [x] Receiver re-hashes already-finalized files on reconnect and advances to the next file, or returns COMPLETE when the entire multi-file batch is already finalized.
 - [ ] Fault-injection tests for interrupted atomic manifest replacement and process death between file finalization and next-file checkpoint.
 - [x] Loopback socket integration test covers disconnect after a committed chunk, reconnect with the same transfer ID, resume from the saved offset and full-file integrity verification. [ ] Full LocalTransferEngine TLS/approval integration and process-death fault injection remain pending.
+- [x] Receiver partial-file retention tests verify resumable `.part` payloads are kept throughout the seven-day sender/manifest retention window, expire after that window, and are not deleted for future/unknown timestamps.
 - [ ] QR-based first attempt followed by legacy retry succeeds with PIN and pinned identity; replayed/expired QR remains rejected on the first attempt.
 - [ ] Verify sender/receiver protocol v2 and durable-resume interoperability on two physical Android devices and with an older installed receiver APK.
 
