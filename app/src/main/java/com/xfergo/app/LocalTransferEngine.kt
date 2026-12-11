@@ -303,7 +303,11 @@ object LocalTransferEngine {
         }
         var totalReceived = 0L
         val transferStartedAtNanos = System.nanoTime()
-        val resumeFileIndex = resumeInspection?.response?.takeIf { it.decision == ResumeHandshake.Decision.RESUME }?.fileIndex
+        val resumeFileIndex = when (resumeInspection?.response?.decision) {
+            ResumeHandshake.Decision.RESUME -> resumeInspection.response.fileIndex
+            ResumeHandshake.Decision.COMPLETE -> entries.size
+            else -> null
+        }
         val resumeOffset = resumeInspection?.response?.takeIf { it.decision == ResumeHandshake.Decision.RESUME }?.offset ?: 0L
         if (resumeFileIndex != null) totalReceived = entries.take(resumeFileIndex).sumOf { it.size } + resumeOffset
         for ((fileIndex, entry) in entries.withIndex()) {
@@ -406,7 +410,16 @@ object LocalTransferEngine {
                     "Integrity check failed for ${entry.name}"
                 }
                 require(temporaryFile.renameTo(target)) { "Could not finalize received file: ${entry.name}" }
-                if (chunkWriter != null) resumeStore!!.delete(negotiatedTransferId!!)
+                if (chunkWriter != null) {
+                    val completedManifest = resumeStore!!.load(negotiatedTransferId!!)
+                        ?: error("Resume manifest disappeared before file finalization")
+                    resumeStore.save(completedManifest.copy(
+                        committedOffset = entry.size,
+                        updatedAtMillis = System.currentTimeMillis(),
+                        completed = true,
+                        completedFileName = target.name
+                    ))
+                }
                 saved += target
             } catch (e: Exception) {
                 val interruptedStream = e is java.io.IOException
@@ -571,7 +584,11 @@ object LocalTransferEngine {
                             }
                         }
                     } else null
-                    val resumeFileIndex = resumeResponse?.takeIf { it.decision == ResumeHandshake.Decision.RESUME }?.fileIndex ?: 0
+                    val resumeFileIndex = when (resumeResponse?.decision) {
+                        ResumeHandshake.Decision.RESUME -> resumeResponse.fileIndex
+                        ResumeHandshake.Decision.COMPLETE -> sources.size
+                        else -> 0
+                    }
                     val resumeOffset = resumeResponse?.takeIf { it.decision == ResumeHandshake.Decision.RESUME }?.offset ?: 0L
                     var sent = sources.take(resumeFileIndex).sumOf { it.size } + resumeOffset
                     val transferStartedAtNanos = System.nanoTime()
