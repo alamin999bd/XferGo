@@ -48,6 +48,7 @@ Last updated: 2026-12-11
 - Never put private API keys or signing credentials in source code.
 
 ## Latest verified status
+- Build #20 (`48761953922`) failed in Kotlin compilation because `HistoryScreen` had a duplicate `@Composable` annotation and `ScreenFrame` lacked its required `@Composable` annotation. Both source issues were corrected in commit `490d9e3100ea294b045649ed087a1265a644575d`; a fresh build is being triggered to verify the corrected main branch.
 - Sender cancellation changes: Build #16 (`48761601520`) and Build #17 (`48761609213`) both completed successfully, including Debug APK artifact uploads.
 - Transfer history implementation is committed in the current changes; build verification is pending.
 - Receiver persistent-session + progress documentation commit `a821013b4945433338687db347b78c209d157254`: Build #14 (`48761326858`) completed successfully, including Debug APK artifact upload.
