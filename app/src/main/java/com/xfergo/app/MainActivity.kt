@@ -44,7 +44,6 @@ import androidx.compose.ui.unit.sp
 import java.io.File
 import java.net.Inet4Address
 import java.net.NetworkInterface
-import java.net.ServerSocket
 import java.security.SecureRandom
 import java.util.Locale
 import java.util.Collections
@@ -353,10 +352,10 @@ private fun ReceiveScreen(onBack: () -> Unit) {
     }
 
     DisposableEffect(pin, pairingSession.nonce) {
-        var server: ServerSocket? = null
+        var receiverTask: LocalTransferEngine.ReceiverTask? = null
         val nearbyDiscovery = NsdPeerDiscovery(appContext)
         try {
-            server = LocalTransferEngine.startReceiver(
+            receiverTask = LocalTransferEngine.startReceiver(
                 context = appContext,
                 pin = pin,
                 onRequest = { files, respond -> MainHandler.post {
@@ -390,6 +389,8 @@ private fun ReceiveScreen(onBack: () -> Unit) {
                     } else {
                         status = message
                     }
+                    incoming = null
+                    approveAction = null
                 } },
                 expectedQrNonce = pairingSession.nonce,
                 expectedQrExpiryEpochSeconds = pairingSession.expiresAtEpochSeconds
@@ -400,7 +401,7 @@ private fun ReceiveScreen(onBack: () -> Unit) {
             serverError = e.message ?: "Could not start receiver"
             status = "Could not start receiver."
         }
-        onDispose { nearbyDiscovery.close(); runCatching { server?.close() } }
+        onDispose { nearbyDiscovery.close(); runCatching { receiverTask?.stop() } }
     }
 
     if (incoming != null) {
@@ -442,6 +443,19 @@ private fun ReceiveScreen(onBack: () -> Unit) {
                             Text(receiveEtaText, color = Color.White, fontSize = 12.sp)
                         }
                     }
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            receiverTask?.cancelCurrentTransfer()
+                            receiving = false
+                            incoming = null
+                            approveAction = null
+                            receiveFileProgress = 0f
+                            receiveOverallProgress = 0f
+                            status = "Transfer cancelled. Receiver is still waiting."
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Cancel incoming transfer") }
                 }
                 Text("Ready to receive", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 Text("Connect both phones to the same Wi-Fi network or turn on one phone's hotspot.", color = Muted)
