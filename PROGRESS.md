@@ -47,7 +47,8 @@ Last updated: 2026-12-11
 - Build #117 succeeded after the dark/light theme updates and latest documentation. It uploaded XferGo-debug (~28.9 MB) and XferGo-source (~34.9 KB) artifacts.
 - Build #88 succeeded and uploaded XferGo-debug (~28.9 MB) and XferGo-source (~28 KB) artifacts.
 - Earlier CI successes include Builds #34, #35, #36, #37, #40 retry, #52, #57, #58, #64, #67 and #72.
-- CI success verifies compilation and packaging only. It does not prove that two physical devices can connect or transfer files correctly.
+- Build #138 (commit `8a123a2`) completed successfully: `testDebugUnitTest`, `assembleDebug`, Debug APK upload and Source ZIP packaging/upload all passed. This is the first CI run that executes the resume-manifest unit tests.
+- CI success verifies the automated unit tests, compilation and packaging only. It does not prove that two physical devices can connect or transfer files correctly.
 
 - [x] Prepared a backward-compatible, security-focused durable-resume protocol design in DURABLE_RESUME_PLAN.md.
 - [x] Implemented the isolated resume-manifest persistence layer and unit tests; it is not yet wired into send/receive.
