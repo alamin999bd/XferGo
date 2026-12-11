@@ -279,10 +279,14 @@ private fun SendScreen(files: List<PickedFile>, onBack: () -> Unit, onFilesPicke
         )
         OutlinedButton(
             onClick = {
-                val target = ReceiverTarget(receiverIp, pin, receiverFingerprint, pairingNonce)
-                groupTargets = (groupTargets + target).distinctBy { it.host + "|" + it.fingerprint }
-                receiverIp = ""; pin = ""; receiverFingerprint = ""; pairingNonce = null
-                status = "Added receiver to the send group."
+                if (groupTargets.size >= 10) {
+                    status = "A send group can contain up to 10 receivers."
+                } else {
+                    val target = ReceiverTarget(receiverIp, pin, receiverFingerprint, pairingNonce)
+                    groupTargets = (groupTargets + target).distinctBy { it.host + "|" + it.fingerprint }
+                    receiverIp = ""; pin = ""; receiverFingerprint = ""; pairingNonce = null
+                    status = "Added receiver to the send group."
+                }
             },
             modifier = Modifier.fillMaxWidth(),
             enabled = !sending && receiverIp.isNotBlank() && pin.length == 6 && receiverFingerprint.length == 95
