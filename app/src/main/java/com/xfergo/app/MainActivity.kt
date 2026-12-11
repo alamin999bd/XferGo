@@ -135,6 +135,8 @@ private fun SendScreen(files: List<PickedFile>, onBack: () -> Unit, onFilesPicke
     var sendTask by remember { mutableStateOf<LocalTransferEngine.TransferTask?>(null) }
     var progress by remember { mutableFloatStateOf(0f) }
     var progressText by remember { mutableStateOf("") }
+    var speedText by remember { mutableStateOf("") }
+    var etaText by remember { mutableStateOf("") }
     var nearbyPeers by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
     var discoveryStatus by remember { mutableStateOf("Nearby search is off.") }
     var discovering by remember { mutableStateOf(false) }
@@ -267,12 +269,14 @@ private fun SendScreen(files: List<PickedFile>, onBack: () -> Unit, onFilesPicke
         )
         Button(
             onClick = {
-                sending = true; progress = 0f; progressText = ""; status = "Connecting and waiting for receiver approval…"
+                sending = true; progress = 0f; progressText = ""; speedText = ""; etaText = ""; status = "Connecting and waiting for receiver approval…"
                 sendTask = LocalTransferEngine.sendFiles(
                     context, receiverIp, pin, receiverFingerprint, files.map { it.uri },
-                    onProgress = { sent, total -> MainHandler.post {
+                    onProgress = { sent, total, speedBytesPerSecond, etaSeconds -> MainHandler.post {
                         progress = if (total > 0L) (sent.toDouble() / total).toFloat().coerceIn(0f, 1f) else 0f
                         progressText = "${formatSize(sent)} / ${formatSize(total)}"
+                        speedText = formatSpeed(speedBytesPerSecond)
+                        etaText = if (etaSeconds > 0L) "About ${formatDuration(etaSeconds)} remaining" else if (sent >= total) "Finishing…" else "Calculating remaining time…"
                     } },
                     onComplete = { MainHandler.post {
                         files.forEach { TransferHistoryStore.add(context, "Sent", it.name, it.size, "Completed") }
@@ -294,6 +298,18 @@ private fun SendScreen(files: List<PickedFile>, onBack: () -> Unit, onFilesPicke
         if (sending || progress > 0f) {
             LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth(), color = Cyan)
             Text(progressText, color = Muted, fontSize = 12.sp)
+            if (speedText.isNotBlank()) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Column {
+                        Text("TRANSFER SPEED", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Text(speedText, color = Cyan, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text("TIME LEFT", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Text(etaText, color = Color.White, fontSize = 12.sp)
+                    }
+                }
+            }
         }
         Text(status, color = if (status.startsWith("Transfer failed")) Color(0xFFFF9B9B) else Muted)
         Text("Both devices must use the same Wi-Fi/hotspot. Enter the IP and PIN shown on the receiving phone.", color = Muted, fontSize = 12.sp)
@@ -492,6 +508,24 @@ private fun fileIcon(name: String) = when (name.substringAfterLast('.', "").lowe
     "mp3", "wav", "m4a", "aac", "flac" -> Icons.Default.MusicNote
     "pdf", "doc", "docx", "txt", "ppt", "pptx", "xls", "xlsx" -> Icons.Default.Description
     else -> Icons.Default.InsertDriveFile
+}
+
+private fun formatSpeed(bytesPerSecond: Long): String {
+    val mbPerSecond = bytesPerSecond / (1024.0 * 1024.0)
+    return if (mbPerSecond >= 1.0) String.format(Locale.getDefault(), "%.2f MB/s", mbPerSecond)
+    else String.format(Locale.getDefault(), "%.0f KB/s", bytesPerSecond / 1024.0)
+}
+
+private fun formatDuration(totalSeconds: Long): String {
+    val seconds = totalSeconds.coerceAtLeast(0L)
+    val hours = seconds / 3600L
+    val minutes = (seconds % 3600L) / 60L
+    val remainder = seconds % 60L
+    return when {
+        hours > 0L -> "${hours}h ${minutes}m"
+        minutes > 0L -> "${minutes}m ${remainder}s"
+        else -> "${remainder}s"
+    }
 }
 
 private fun formatSize(bytes: Long): String {
