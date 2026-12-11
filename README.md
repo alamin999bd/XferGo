@@ -45,8 +45,8 @@ The GitHub Actions workflow builds the Debug APK and packages a source ZIP as se
 
 ## Signing and release
 
-A distributable signed Release APK needs a stable XferGo-specific keystore. Never commit the keystore, passwords or private signing material to this repository. The release signing workflow will be enabled once signing secrets are safely configured.
+A distributable signed Release APK needs a stable XferGo-specific keystore. Never commit the keystore, passwords or private signing material to this repository. The **Signed Android Release** workflow is already prepared under GitHub Actions, but it will build only after the four repository secrets are configured. Follow [SIGNING_SETUP.md](SIGNING_SETUP.md).
 
 ## Project status
 
-See [PROGRESS.md](PROGRESS.md) for the feature checklist, CI history and remaining work.
+See [PROGRESS.md](PROGRESS.md) for the feature checklist and CI history, [TEST_PLAN.md](TEST_PLAN.md) for real-device acceptance checks, and [REMOTE_TRANSFER_PLAN.md](REMOTE_TRANSFER_PLAN.md) for the optional internet-transfer architecture.
