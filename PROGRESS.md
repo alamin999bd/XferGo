@@ -29,7 +29,7 @@ Last updated: 2026-12-11
 - [x] Nearby-device discovery using Android NSD/mDNS, with manual IP fallback.
 - [x] Android Keystore-backed RSA-2048 TLS identity and SHA-256 certificate fingerprint pinning.
 - [x] QR pairing and camera scanning; payload includes IP, port, PIN, TLS fingerprint, single-use nonce and five-minute expiry.
-- [x] Receiver PIN rate limiting: five failed attempts cause a 60-second lockout.
+- [x] Receiver PIN rate limiting: five failed attempts cause a 60-second lockout. Added deterministic clock-injected tests for the fifth-attempt threshold, exact 60-second expiry, countdown rounding and correct-PIN counter reset; Build #303 passed.
 - [x] Received Files manager: browse, open, share, export through Android document picker and delete; shows total received-file size and device available space.
 - [x] Received Files manager can save directly to Downloads/XferGo through MediaStore on Android 10+; Android 8/9 uses the existing document picker export flow. Copying runs off the main thread and failed saves remove the incomplete Downloads item.
 - [x] CI packages Debug APK and Source ZIP artifacts.
@@ -51,6 +51,7 @@ Last updated: 2026-12-11
 
 ## Automated CI verification
 - Build #240 completed successfully after the multi-file completed-checkpoint changes: all unit tests, Debug APK build, APK upload, Source ZIP packaging and upload passed.
+- Build #303 passed deterministic PIN lockout/reset tests, all unit tests, Debug APK build, APK artifact upload and Source ZIP packaging/upload.
 - Build #299 passed QR replay-before-ACK and legacy-header admission tests, all unit tests, Debug APK build, APK artifact upload and Source ZIP packaging/upload.
 - Build #295 passed secure TLS + PIN + approval + durable-resume reconnect integration tests, all unit tests, Debug APK build, APK artifact upload and Source ZIP packaging/upload.
 - Build #291 passed combined TLS + PIN + receiver approval gate + payload socket integration tests, all unit tests, Debug APK build, APK artifact upload and Source ZIP packaging/upload.
