@@ -51,6 +51,7 @@ Last updated: 2026-12-11
 
 ## Automated CI verification
 - Build #240 completed successfully after the multi-file completed-checkpoint changes: all unit tests, Debug APK build, APK upload, Source ZIP packaging and upload passed.
+- Build #285 passed receiver approval gate tests, all unit tests, Debug APK build, APK artifact upload and Source ZIP packaging/upload.
 - Build #278 passed real TLS fingerprint pinning loopback socket tests, all unit tests, Debug APK build, APK artifact upload and Source ZIP packaging/upload.
 - Build #273 passed transfer-admission loopback socket tests and all unit tests, Debug APK build, APK artifact upload and Source ZIP packaging/upload.
 - Build #268 passed atomic manifest replacement fault-injection tests, all unit tests, Debug APK build, APK artifact upload and Source ZIP packaging/upload.
@@ -72,7 +73,8 @@ Last updated: 2026-12-11
 - [x] Add a loopback socket integration test that disconnects after a durable chunk, reconnects with the same transfer ID, resumes at the committed offset, verifies the full SHA-256 and finalizes the file; Build #248 passed.
 - [x] Extracted the production transfer-admission stage used by LocalTransferEngine immediately after pinned TLS handshake. Added loopback socket tests for valid PIN and versioned-header ACK, invalid PIN rejection, expired QR rejection, foreign/stale QR rejection, and malformed-header rejection without consuming the QR nonce. Build #273 passed all unit tests, Debug APK build, APK artifact upload and Source ZIP packaging/upload. These tests exercise the production admission code over loopback TCP; they do not themselves perform a TLS handshake or receiver UI approval.
 - [x] Added actual loopback TLS socket integration tests with ephemeral RSA/X.509 certificates. Matching pinned SHA-256 fingerprint completes the TLS handshake and exchanges application bytes; mismatched fingerprint is rejected during TLS handshake before app protocol data. Test-only Bouncy Castle dependency is isolated to unit tests. Build #278 passed all unit tests, Debug APK build, APK artifact upload and Source ZIP packaging/upload.
-- [ ] End-to-end AndroidKeyStore identity creation + TLS + PIN + receiver UI approval + payload transfer test, process restart, replay and legacy/new retry remain pending. Two-device, low-storage and end-to-end duplicate-name tests remain pending.
+- [x] Extracted `ReceiverApprovalGate` and wired LocalTransferEngine's production receive path to its one-shot decision. Added six tests for explicit approval, explicit decline, timeout, cancellation, first-decision-wins and concurrent approval/cancel races. Build #285 passed all unit tests, Debug APK build, APK artifact upload and Source ZIP packaging/upload. Three intermediate builds (#282–#284) failed on the temporary refactor (`accepted` local reference); corrected before #285.
+- [ ] End-to-end AndroidKeyStore identity creation + TLS + PIN + actual receiver approval UI + payload transfer test, process restart, replay and legacy/new retry remain pending. Two-device, low-storage and end-to-end duplicate-name tests remain pending.
 - [ ] Simultaneous multi-device receiving/sending remains unimplemented; current group sending is sequential.
 - [ ] Online/remote transfer; architecture and provider requirements are documented in REMOTE_TRANSFER_PLAN.md. No provider or credentials are configured.
 - [x] Public Downloads/MediaStore save added for Android 10+; older Android versions use SAF export. Device verification remains pending.
