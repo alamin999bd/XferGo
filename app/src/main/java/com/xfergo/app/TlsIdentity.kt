@@ -30,8 +30,15 @@ object TlsIdentity {
     @Synchronized
     fun ensureIdentity(context: Context): X509Certificate {
         val keyStore = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
-        if (!keyStore.containsAlias(KEY_ALIAS)) {
-            val now = System.currentTimeMillis()
+        val now = System.currentTimeMillis()
+        val existingCertificate = keyStore.getCertificate(KEY_ALIAS) as? X509Certificate
+        val identityUsable = keyStore.isKeyEntry(KEY_ALIAS) &&
+            existingCertificate != null &&
+            isCertificateValidAt(existingCertificate, now)
+        if (!identityUsable) {
+            // Rotate an expired, not-yet-valid or incomplete identity before opening
+            // the receiver socket. Peers will pin the newly displayed fingerprint.
+            if (keyStore.containsAlias(KEY_ALIAS)) keyStore.deleteEntry(KEY_ALIAS)
             val spec = KeyPairGeneratorSpec.Builder(context.applicationContext)
                 .setAlias(KEY_ALIAS)
                 .setSubject(X500Principal("CN=XferGo LAN"))
@@ -49,6 +56,9 @@ object TlsIdentity {
         return keyStore.getCertificate(KEY_ALIAS) as? X509Certificate
             ?: error("XferGo TLS certificate is unavailable")
     }
+
+    internal fun isCertificateValidAt(certificate: X509Certificate, nowMillis: Long): Boolean =
+        nowMillis >= certificate.notBefore.time && nowMillis < certificate.notAfter.time
 
     fun fingerprint(certificate: X509Certificate): String =
         MessageDigest.getInstance("SHA-256")
