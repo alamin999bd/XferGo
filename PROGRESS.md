@@ -19,9 +19,9 @@ Last updated: 2026-12-11
 ## Current state
 - [x] GitHub repository created and inspected.
 - [x] Initial Android project structure committed.
-- [ ] Build workflow verified on GitHub Actions.
-- [ ] Premium dashboard implementation.
-- [ ] Offline discovery and transfer implementation.
+- [x] Build workflow verified on GitHub Actions (Debug build succeeded after JVM target fix).
+- [ ] Premium dashboard refinement.
+- [ ] Offline discovery and transfer implementation.\n- [x] Send screen file picker foundation (multi-select, display name and size).\n- [x] Receive screen starter interface.
 - [ ] Online transfer implementation.
 - [ ] Device-to-device testing.
 - [ ] Release APK.
@@ -35,4 +35,4 @@ Last updated: 2026-12-11
 - Never put private API keys or signing credentials in source code. Use GitHub Actions secrets for signing.
 
 ## Latest change
-- Added initial Kotlin + Jetpack Compose Android foundation and a CI debug-build workflow.
+- Added initial Kotlin + Jetpack Compose Android foundation and a CI debug-build workflow.\n- Fixed Java/Kotlin JVM target mismatch; GitHub Actions Debug build passed.\n- Added Android Storage Access Framework multi-file selection in Send screen and a Receive screen starter. Actual device pairing and transfer are not implemented yet.
