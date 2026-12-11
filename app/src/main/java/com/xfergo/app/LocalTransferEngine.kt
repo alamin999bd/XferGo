@@ -248,7 +248,7 @@ object LocalTransferEngine {
         val availableBytes = android.os.StatFs(directory.absolutePath).availableBytes
         val rejectionReason = when {
             !accepted -> "Transfer declined by receiver"
-            totalBytes > availableBytes -> "Not enough storage. Need " +
+            !resumeHandshakeEnabled && totalBytes > availableBytes -> "Not enough storage. Need " +
                 formatByteCount(totalBytes) + ", available " + formatByteCount(availableBytes) + "."
             else -> null
         }
@@ -280,12 +280,26 @@ object LocalTransferEngine {
                 require(identity.name == safeReceivedFileName(entries[index].name)) { "Resume file name mismatch" }
                 require(identity.size == entries[index].size) { "Resume file size mismatch" }
             }
-            ReceiverResumeCoordinator(directory, resumeStore!!, receiverFingerprint).inspect(request).also {
-                ResumeHandshake.writeResponse(output, it.response, request)
-                require(it.response.decision != ResumeHandshake.Decision.REJECT) {
-                    it.response.reason.ifBlank { "Receiver could not resume this transfer" }
-                }
+            val inspection = ReceiverResumeCoordinator(directory, resumeStore!!, receiverFingerprint).inspect(request)
+            val completedBytes = if (inspection.response.decision == ResumeHandshake.Decision.RESUME) {
+                entries.take(inspection.response.fileIndex).sumOf { it.size } + inspection.response.offset
+            } else 0L
+            val requiredRemaining = (totalBytes - completedBytes).coerceAtLeast(0L)
+            val currentAvailable = android.os.StatFs(directory.absolutePath).availableBytes
+            val response = if (inspection.response.decision != ResumeHandshake.Decision.REJECT &&
+                requiredRemaining > currentAvailable
+            ) {
+                ResumeHandshake.Response(
+                    ResumeHandshake.Decision.REJECT, request.transferId, -1, 0L,
+                    "Not enough storage to continue. Need " + formatByteCount(requiredRemaining) +
+                        ", available " + formatByteCount(currentAvailable) + "."
+                )
+            } else inspection.response
+            ResumeHandshake.writeResponse(output, response, request)
+            require(response.decision != ResumeHandshake.Decision.REJECT) {
+                response.reason.ifBlank { "Receiver could not resume this transfer" }
             }
+            inspection.copy(response = response)
         }
         var totalReceived = 0L
         val transferStartedAtNanos = System.nanoTime()
