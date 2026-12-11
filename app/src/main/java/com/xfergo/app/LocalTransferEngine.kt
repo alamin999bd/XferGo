@@ -881,7 +881,7 @@ object LocalTransferEngine {
         else -> "$bytes B"
     }
 
-    private fun safeReceivedFileName(original: String): String {
+    internal fun safeReceivedFileName(original: String): String {
         // Preserve valid Unicode letters (including Bangla) while blocking path traversal,
         // control characters and filesystem-hostile separators.
         val leafName = original.substringAfterLast('/').substringAfterLast('\\')
