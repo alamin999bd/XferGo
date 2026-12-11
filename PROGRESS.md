@@ -51,6 +51,7 @@ Last updated: 2026-12-11
 
 ## Automated CI verification
 - Build #240 completed successfully after the multi-file completed-checkpoint changes: all unit tests, Debug APK build, APK upload, Source ZIP packaging and upload passed.
+- Build #268 passed atomic manifest replacement fault-injection tests, all unit tests, Debug APK build, APK artifact upload and Source ZIP packaging/upload.
 - Build #248 passed the loopback socket interruption/reconnect test plus all unit tests, Debug APK build and APK/Source ZIP artifact upload steps.
 - Builds #168, #169 and #170 completed successfully. All unit tests, Debug APK builds, APK uploads and Source ZIP packaging/uploads passed.
 - Build #167 passed the isolated durable chunk writer tests, Debug APK build and artifact packaging.
