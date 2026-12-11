@@ -1,0 +1,53 @@
+# XferGo Test Plan
+
+This checklist separates automated build checks from tests that require real Android devices.
+
+## A. Automated CI checks
+
+- [ ] Debug APK compiles and packages.
+- [ ] Source ZIP artifact is created and uploaded.
+- [ ] Signed Release workflow builds after the four XferGo signing secrets are configured.
+
+A successful CI run is not evidence that two devices can transfer files successfully.
+
+## B. Single-device checks (Samsung Galaxy M12, Android 13)
+
+- [ ] Install APK and launch without a crash.
+- [ ] Home screen navigation opens Send, Receive, Received Files and History.
+- [ ] Android document picker can select multiple file types.
+- [ ] Camera permission can be granted and QR scanner opens.
+- [ ] Received Files screen can refresh, open, share, export and delete a test file.
+- [ ] App can be closed and reopened without losing the device TLS identity.
+
+## C. Two-device LAN checks
+
+Both devices must be on the same Wi-Fi network or one phone's hotspot.
+
+- [ ] Receiver starts and shows IP, six-digit PIN, TLS fingerprint and QR code.
+- [ ] Sender discovers receiver through nearby search, or connects using manual IP.
+- [ ] QR scan fills IP, PIN and fingerprint; expired/old QR is rejected.
+- [ ] Incorrect fingerprint is rejected before transfer data is sent.
+- [ ] Correct PIN allows receiver to review and approve the incoming file list.
+- [ ] Receiver decline stops the send cleanly.
+- [ ] Send one small image, one large video, a PDF, an APK and an archive.
+- [ ] Send several files in one batch.
+- [ ] Verify every received file opens and has the expected size/content.
+- [ ] Sender pause/resume continues the same active transfer.
+- [ ] Sender cancel stops the transfer; receiver-side cancel removes the incomplete file and keeps listening.
+- [ ] Retry restarts the selected files from the beginning.
+- [ ] Corrupted or interrupted partial files are not retained.
+- [ ] Five incorrect PIN attempts trigger the 60-second lockout.
+- [ ] A second sender can connect after the first session finishes.
+- [ ] Nearby discovery works across the chosen router/hotspot.
+
+## D. Important limits to validate
+
+- [ ] Very large files and low-storage conditions.
+- [ ] Screen lock/background behavior during an active transfer.
+- [ ] Hotspot owner/client combinations on the Android versions available.
+- [ ] Unicode and long filenames.
+- [ ] App process termination during a transfer.
+
+## E. Release acceptance
+
+Do not call the app production-ready until the real-device tests above have been completed and all failures have been fixed. Record device models, Android versions, file types/sizes and results in PROGRESS.md.
