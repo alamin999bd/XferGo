@@ -10,6 +10,8 @@ import java.io.DataOutputStream
 import java.io.File
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.InetSocketAddress
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 import java.security.MessageDigest
@@ -25,6 +27,30 @@ object LocalTransferEngine {
     private const val BUFFER_SIZE = 64 * 1024
 
     data class IncomingFile(val name: String, val size: Long)
+
+    class TransferTask internal constructor() {
+        private val cancelled = AtomicBoolean(false)
+        @Volatile private var activeSocket: Socket? = null
+
+        fun cancel() {
+            if (cancelled.compareAndSet(false, true)) {
+                runCatching { activeSocket?.close() }
+            }
+        }
+
+        internal fun checkActive() {
+            if (cancelled.get()) throw InterruptedException("Transfer cancelled")
+        }
+
+        internal fun attach(socket: Socket) {
+            activeSocket = socket
+            if (cancelled.get()) runCatching { socket.close() }
+        }
+
+        internal fun detach(socket: Socket) {
+            if (activeSocket === socket) activeSocket = null
+        }
+    }
 
     fun startReceiver(
         context: Context,
@@ -133,14 +159,17 @@ object LocalTransferEngine {
         onComplete: () -> Unit,
         onError: (String) -> Unit,
         port: Int = DEFAULT_PORT
-    ) {
+    ): TransferTask {
+        val task = TransferTask()
         Thread {
             try {
+                task.checkActive()
                 require(pin.length == 6 && pin.all { it.isDigit() }) { "PIN must be 6 digits" }
                 require(uris.isNotEmpty() && uris.size <= MAX_FILES) { "Select 1 to " + MAX_FILES + " files" }
                 val resolver = context.contentResolver
                 data class Source(val uri: Uri, val name: String, val size: Long)
                 val sources = uris.map { uri ->
+                    task.checkActive()
                     var name = "shared_file"
                     var size = -1L
                     resolver.query(uri, null, null, null, null)?.use { cursor ->
@@ -154,27 +183,35 @@ object LocalTransferEngine {
                     require(size >= 0) { "File size unavailable: " + name }
                     Source(uri, name.take(240), size)
                 }
-                Socket(host, port).use { socket ->
-                    socket.soTimeout = 60_000
-                    val output = DataOutputStream(BufferedOutputStream(socket.getOutputStream()))
-                    val input = DataInputStream(BufferedInputStream(socket.getInputStream()))
+                task.checkActive()
+                val socket = Socket()
+                task.attach(socket)
+                socket.use { connection ->
+                    connection.connect(InetSocketAddress(host, port), 10_000)
+                    connection.soTimeout = 60_000
+                    task.checkActive()
+                    val output = DataOutputStream(BufferedOutputStream(connection.getOutputStream()))
+                    val input = DataInputStream(BufferedInputStream(connection.getInputStream()))
                     output.writeInt(MAGIC)
                     output.writeUTF(pin)
                     output.writeInt(sources.size)
-                    sources.forEach { output.writeUTF(it.name); output.writeLong(it.size) }
+                    sources.forEach { task.checkActive(); output.writeUTF(it.name); output.writeLong(it.size) }
                     output.flush()
+                    task.checkActive()
                     require(input.readBoolean()) { "Receiver declined the transfer" }
 
                     val total = sources.sumOf { it.size }
                     var sent = 0L
                     val buffer = ByteArray(BUFFER_SIZE)
                     for (source in sources) {
+                        task.checkActive()
                         val stream = resolver.openInputStream(source.uri)
                             ?: error("Cannot open " + source.name)
                         val digest = MessageDigest.getInstance("SHA-256")
                         stream.use { fileIn ->
                             var remaining = source.size
                             while (remaining > 0) {
+                                task.checkActive()
                                 val read = fileIn.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
                                 require(read > 0) { "Could not read " + source.name }
                                 output.write(buffer, 0, read)
@@ -184,14 +221,21 @@ object LocalTransferEngine {
                                 onProgress(sent, total)
                             }
                         }
+                        task.checkActive()
                         output.write(digest.digest())
                     }
                     output.flush()
                 }
+                task.checkActive()
                 onComplete()
             } catch (e: Exception) {
-                onError(e.message ?: "Transfer failed")
+                onError(if (e is InterruptedException || taskCancelledMessage(e)) "Transfer cancelled" else e.message ?: "Transfer failed")
             }
         }.apply { name = "XferGo-Sender"; isDaemon = true }.start()
+        return task
     }
+
+    private fun taskCancelledMessage(error: Exception): Boolean =
+        error.message?.contains("Socket closed", ignoreCase = true) == true ||
+            error.message?.contains("socket is closed", ignoreCase = true) == true
 }
