@@ -20,6 +20,8 @@ Last updated: 2026-12-11
 - [x] Sender cancellation by closing the active socket.
 - [x] Sender-side pause/resume: transfer loop pauses between streaming reads and resumes on request; receiver keeps the approved socket open during pauses. Receiver can still cancel the active incoming transfer.
 - [x] Retry control for interrupted/cancelled sends; retries restart the selected files from the beginning (not byte-offset resume).
+- [x] Sender-side pause/resume: transfer loop pauses between streaming reads and resumes on request; receiver keeps the approved socket open during pauses. Receiver can still cancel the active incoming transfer.
+- [x] Retry control for interrupted/cancelled sends; retries restart the selected files from the beginning (not byte-offset resume).
 - [x] Receiver-side cancellation: closes the active accepted connection, resolves any pending approval as declined, removes an incomplete file, and keeps the listening socket available for the next sender. Receiver task also closes the listener and active connection when the screen is disposed.
 - [x] SHA-256 per-file integrity verification; corrupt/partial files are deleted.
 - [x] Receiver remains available for sequential sender sessions while Receive screen is open.
@@ -50,10 +52,11 @@ Last updated: 2026-12-11
 - [x] Transfer speed display: sender reports average throughput from bytes sent and elapsed transfer time, plus estimated time remaining; shown alongside the progress bar. Build #64 succeeded; actual-device speed/ETA accuracy still requires testing.
 - [ ] Simultaneous multi-device/group sending.
 - [x] In-app Received file browser, open/share/export to a user-selected public location through Android Create Document, and delete. Added a restricted FileProvider for open/share; Build #72 succeeded. Real-device behavior remains untested.
-- [ ] Online/remote transfer.
+- [ ] Online/remote transfer (requires a signaling design and potentially relay service; not implemented).
 - [x] Receiver-side PIN rate limiting: five incorrect attempts trigger a 60-second lockout; successful PIN verification resets the failure counter. Build #58 succeeded; runtime behavior still requires two-device verification.
-- [ ] Signed Release APK workflow and XferGo-specific signing configuration.
-- [ ] Source ZIP packaging.
+- [x] Signed Release APK workflow and XferGo-specific signing configuration prepared. It requires four repository Actions secrets; no keystore/passwords are stored in the repository. A signed APK cannot be generated until those secrets are configured.
+- [x] Source ZIP packaging added to CI. Build #88 succeeded and uploaded both `XferGo-debug` (~28.9 MB) and `XferGo-source` (~28 KB) artifacts.
+- [x] Added `SIGNING_SETUP.md` and `TEST_PLAN.md`; README refreshed with current capabilities and limits.
 - [ ] Real two-device transfer, TLS fingerprint mismatch, hotspot and NSD testing on Android devices.
 
 ## Important limitations and test notes
