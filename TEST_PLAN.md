@@ -25,8 +25,8 @@ A successful CI run is not evidence that two devices can transfer files successf
 - [x] Sender has a same-pinned-certificate legacy fallback only on pre-ACK EOF; the fallback path does not send resume frames.
 - [x] Resume sender re-verifies staged file sizes and SHA-256 before reconnect; receiver validates transfer ID, TLS fingerprint, file index/name/size/digest and committed offset.
 - [x] Receiver re-hashes already-finalized files on reconnect and advances to the next file, or returns COMPLETE when the entire multi-file batch is already finalized.
-- [ ] Fault-injection tests for interrupted atomic manifest replacement and process death between file finalization and next-file checkpoint.
-- [x] Loopback socket integration test covers disconnect after a committed chunk, reconnect with the same transfer ID, resume from the saved offset and full-file integrity verification. [ ] Full LocalTransferEngine TLS/approval integration and process-death fault injection remain pending.
+- [ ] Fault-injection tests for interrupted atomic manifest replacement. [x] Recovery test covers process death after final-file rename but before the completed manifest checkpoint, including collision-safe final names.
+- [x] Loopback socket integration test covers disconnect after a committed chunk, reconnect with the same transfer ID, resume from the saved offset and full-file integrity verification. [x] Receiver coordinator recovers the narrow crash window after final rename but before completed-checkpoint persistence, and refuses promotion when the committed offset is incomplete. [ ] Full LocalTransferEngine TLS/approval integration and atomic-manifest replacement fault injection remain pending.
 - [x] Receiver partial-file retention tests verify resumable `.part` payloads are kept throughout the seven-day sender/manifest retention window, expire after that window, and are not deleted for future/unknown timestamps.
 - [ ] QR-based first attempt followed by legacy retry succeeds with PIN and pinned identity; replayed/expired QR remains rejected on the first attempt.
 - [ ] Verify sender/receiver protocol v2 and durable-resume interoperability on two physical Android devices and with an older installed receiver APK.
@@ -68,7 +68,7 @@ Both devices must be on the same Wi-Fi network or one phone's hotspot.
 - [ ] Retry restarts the selected files from the beginning.
 - [ ] Interrupted `.part` files remain hidden and resumable only when their manifest/checkpoint is valid; invalid or hash-mismatched files must never appear as completed files.
 - [ ] A received file becomes visible under its final name only after the complete SHA-256 check succeeds.
-- [ ] On receiver startup, abandoned hidden `.part` files older than 24 hours are removed while recent temporary files are left untouched.
+- [ ] On receiver startup, abandoned hidden `.part` files older than seven days are removed while recent resumable temporary files are retained.
 - [ ] Five incorrect PIN attempts trigger the 60-second lockout.
 - [ ] A second sender can connect after the first session finishes.
 - [ ] Nearby discovery works across the chosen router/hotspot.
