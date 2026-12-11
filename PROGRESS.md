@@ -27,7 +27,7 @@ Last updated: 2026-12-11
 - [x] Group send to up to 10 saved receivers sequentially (not simultaneously).
 - [x] Local transfer history (up to 200 metadata records).
 - [x] Nearby-device discovery using Android NSD/mDNS, with manual IP fallback.
-- [x] Android Keystore-backed RSA-2048 TLS identity and SHA-256 certificate fingerprint pinning.
+- [x] Android Keystore-backed RSA-2048 TLS identity and SHA-256 certificate fingerprint pinning. Expired, not-yet-valid or incomplete stored identities are rotated before the receiver socket opens; peers must scan the newly displayed fingerprint after rotation.
 - [x] QR pairing and camera scanning; payload includes IP, port, PIN, TLS fingerprint, single-use nonce and five-minute expiry.
 - [x] Receiver PIN rate limiting: five failed attempts cause a 60-second lockout. Added deterministic clock-injected tests for the fifth-attempt threshold, exact 60-second expiry, countdown rounding and correct-PIN counter reset; Build #303 passed.
 - [x] Received Files manager: browse, open, share, export through Android document picker and delete; shows total received-file size and device available space.
@@ -36,7 +36,7 @@ Last updated: 2026-12-11
 - [x] Stable Release signing configuration and manual signed-release workflow prepared; requires four repository Actions secrets.
 - [x] Receive-side filename sanitization preserves Unicode letters/marks (including Bangla), normalizes names to NFC, and blocks path separators/control characters and leading-dot traversal names.
 - [x] Receiver checks available storage before accepting transfer payloads and returns a clear insufficient-space reason to the sender; aggregate file-size overflow is rejected safely.
-- [x] Receiver writes each incoming file to a unique hidden temporary file, flushes it to disk, verifies SHA-256, then renames it to the final filename. Abandoned .part files older than 24 hours are cleaned when the receiver starts.
+- [x] Receiver writes each incoming file to a unique hidden temporary file, flushes it to disk, verifies SHA-256, then renames it to the final filename. Abandoned `.part` files are retained for the seven-day resume window and cleaned only after expiry when the receiver starts.
 - [x] Protocol v2 negotiation and compatibility path: versioned header + explicit ACK; same-pinned-certificate reconnect for legacy fallback only if the peer closes before ACK. No fallback on TLS/fingerprint failure. Older installed APK interoperability still needs two-device testing.
 - [x] Private binary resume manifest store with strict validation, atomic replacement, 20-record cap and seven-day expiry; unit tested.
 - [x] Immutable sender source staging: ContentResolver streams are copied to app-private no-backup storage, size/hash checked and fsynced; 2 GiB quota, 16 MiB reserve and seven-day stale cleanup.
@@ -51,6 +51,7 @@ Last updated: 2026-12-11
 
 ## Automated CI verification
 - Build #240 completed successfully after the multi-file completed-checkpoint changes: all unit tests, Debug APK build, APK upload, Source ZIP packaging and upload passed.
+- Build #316 passed TLS certificate validity-window tests, all unit tests, Debug APK build, APK artifact upload and Source ZIP packaging/upload.
 - Build #312 passed sender-side automatic v2-to-legacy reconnect tests over pinned TLS, all unit tests, Debug APK build, APK artifact upload and Source ZIP packaging/upload.
 - Build #306 passed receiver process-restart recovery tests, all unit tests, Debug APK build, APK artifact upload and Source ZIP packaging/upload.
 - Build #303 passed deterministic PIN lockout/reset tests, all unit tests, Debug APK build, APK artifact upload and Source ZIP packaging/upload.
