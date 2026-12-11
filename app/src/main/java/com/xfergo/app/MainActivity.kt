@@ -185,6 +185,13 @@ private fun SendScreen(files: List<PickedFile>, onBack: () -> Unit, onFilesPicke
     var nearbyPeers by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
     var discoveryStatus by remember { mutableStateOf("Nearby search is off.") }
     var discovering by remember { mutableStateOf(false) }
+    var pendingSessions by remember { mutableStateOf<List<SenderResumeSession>>(emptyList()) }
+    fun refreshPendingSessions() {
+        pendingSessions = runCatching {
+            SenderResumeStore(File(context.noBackupFilesDir, "xfergo-sender-resume")).list()
+        }.getOrDefault(emptyList())
+    }
+    LaunchedEffect(Unit) { refreshPendingSessions() }
     val peerDiscovery = remember { NsdPeerDiscovery(context) }
     DisposableEffect(peerDiscovery) { onDispose { peerDiscovery.close() } }
 
@@ -312,6 +319,60 @@ private fun SendScreen(files: List<PickedFile>, onBack: () -> Unit, onFilesPicke
             label = { Text("6-digit pairing PIN") }, singleLine = true, enabled = !sending,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword), colors = transferFieldColors()
         )
+        if (pendingSessions.isNotEmpty()) {
+            Text("INTERRUPTED TRANSFERS", color = Cyan, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            pendingSessions.forEach { session ->
+                Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Saved transfer to ${session.host}", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+                        Text("${session.sources.size} file(s) • ${formatSize(session.sources.sumOf { it.size })}", color = Muted, fontSize = 12.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = {
+                                    if (pin.length != 6) {
+                                        status = "Enter the receiver's 6-digit PIN to resume."
+                                    } else {
+                                        sending = true; transferPaused = false; retryAvailable = false
+                                        progress = 0f; progressText = ""; speedText = ""; etaText = ""
+                                        status = "Reconnecting to ${session.host}…"
+                                        sendTask = LocalTransferEngine.resumeTransfer(
+                                            context, session.transferId, pin,
+                                            onProgress = { sent, total, speedBytesPerSecond, etaSeconds -> MainHandler.post {
+                                                progress = if (total > 0L) (sent.toDouble() / total).toFloat().coerceIn(0f, 1f) else 0f
+                                                progressText = "${formatSize(sent)} / ${formatSize(total)}"
+                                                speedText = formatSpeed(speedBytesPerSecond)
+                                                etaText = if (etaSeconds > 0L) "About ${formatDuration(etaSeconds)} remaining" else if (sent >= total) "Finishing…" else "Calculating remaining time…"
+                                            } },
+                                            onComplete = { MainHandler.post {
+                                                session.sources.forEach { TransferHistoryStore.add(context, "Sent", it.name, it.size, "Completed") }
+                                                sending = false; transferPaused = false; retryAvailable = false; sendTask = null; progress = 1f
+                                                status = "Interrupted transfer resumed and completed."
+                                                refreshPendingSessions()
+                                            } },
+                                            onError = { error -> MainHandler.post {
+                                                sending = false; transferPaused = false; retryAvailable = false; sendTask = null
+                                                status = "Resume failed: $error"
+                                                refreshPendingSessions()
+                                            } }
+                                        )
+                                    }
+                                },
+                                enabled = !sending && pin.length == 6,
+                                colors = ButtonDefaults.buttonColors(containerColor = Cyan)
+                            ) { Text("Resume", color = MaterialTheme.colorScheme.onPrimary) }
+                            TextButton(
+                                onClick = {
+                                    LocalTransferEngine.discardResumeSession(context, session.transferId)
+                                    refreshPendingSessions()
+                                    status = "Saved transfer removed."
+                                },
+                                enabled = !sending
+                            ) { Text("Cancel", color = Color(0xFFFF9B9B)) }
+                        }
+                    }
+                }
+            }
+        }
         OutlinedButton(
             onClick = {
                 if (groupTargets.size >= 10) {
@@ -369,6 +430,7 @@ private fun SendScreen(files: List<PickedFile>, onBack: () -> Unit, onFilesPicke
                         onError = { error -> MainHandler.post {
                             files.forEach { TransferHistoryStore.add(context, "Sent", it.name, it.size, if (error == "Transfer cancelled") "Cancelled" else "Failed") }
                             sending = false; transferPaused = false; retryAvailable = true; sendTask = null
+                            refreshPendingSessions()
                             status = "Receiver ${index + 1}/${targets.size}: " + if (error == "Transfer cancelled") error else "Transfer failed: $error"
                         } },
                         pairingNonce = target.nonce
