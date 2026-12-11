@@ -40,6 +40,10 @@ internal object TransferProtocol {
         require(capabilities >= 0 && capabilities and SUPPORTED_CAPABILITIES.inv() == 0) {
             "Unsupported transfer capability flags"
         }
+        require(
+            capabilities and RESUME_HANDSHAKE_CAPABILITY == 0 ||
+                capabilities and CHUNKED_TRANSFER_CAPABILITY != 0
+        ) { "Resume handshake requires chunked transfer support" }
 
         val count = input.readInt()
         require(count in 1..maxFiles) { "Invalid file count" }
@@ -56,6 +60,10 @@ internal object TransferProtocol {
         require(capabilities >= 0 && capabilities and SUPPORTED_CAPABILITIES.inv() == 0) {
             "Unsupported transfer capability flags"
         }
+        require(
+            capabilities and RESUME_HANDSHAKE_CAPABILITY == 0 ||
+                capabilities and CHUNKED_TRANSFER_CAPABILITY != 0
+        ) { "Resume handshake requires chunked transfer support" }
         output.writeInt(NEGOTIATION_MARKER)
         output.writeShort(CURRENT_VERSION)
         output.writeInt(capabilities)
