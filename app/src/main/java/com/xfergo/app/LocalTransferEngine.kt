@@ -238,6 +238,8 @@ object LocalTransferEngine {
                 task.checkActive()
                 onComplete()
             } catch (e: Exception) {
+                // Close whichever raw/TLS socket is still attached, including failures during TLS wrapping.
+                task.cancel()
                 onError(if (e is InterruptedException || taskCancelledMessage(e)) "Transfer cancelled" else e.message ?: "Transfer failed")
             }
         }.apply { name = "XferGo-Sender"; isDaemon = true }.start()
