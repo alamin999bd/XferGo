@@ -81,14 +81,16 @@ internal object TransferAdmission {
         pinAttemptLimiter.verify(input.readUTF(), expectedPin)
         // Validate the complete header before consuming the one-time QR nonce.
         val header = TransferProtocol.readHeader(input, maxFiles)
-        if (!header.isLegacy) {
-            output.writeByte(TransferProtocol.VERSIONED_HEADER_ACK)
-            output.flush()
-        }
+        // Consume a valid one-time QR before acknowledging the header. A replay must
+        // never receive a positive protocol ACK, even if its PIN and header are valid.
         if (usesQrPairing) {
             require(qrNonceConsumed.compareAndSet(false, true)) {
                 "Pairing QR has already been used. Refresh the QR code."
             }
+        }
+        if (!header.isLegacy) {
+            output.writeByte(TransferProtocol.VERSIONED_HEADER_ACK)
+            output.flush()
         }
         return header
     }
