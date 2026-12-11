@@ -34,7 +34,8 @@ Last updated: 2026-12-11
 - [x] CI packages Debug APK and Source ZIP artifacts.
 - [x] Stable Release signing configuration and manual signed-release workflow prepared; requires four repository Actions secrets.
 - [x] Receive-side filename sanitization now preserves Unicode letters/marks (including Bangla), normalizes names to NFC, and still blocks path separators/control characters and leading-dot traversal names.
-- [x] Receiver checks available storage before accepting transfer payloads and returns a clear insufficient-space reason to the sender; aggregate file-size overflow is rejected safely (awaiting CI verification and device validation).
+- [x] Receiver checks available storage before accepting transfer payloads and returns a clear insufficient-space reason to the sender; aggregate file-size overflow is rejected safely. Builds #122–#124 succeeded; low-storage behavior still needs device validation.
+- [x] Receiver writes each incoming file to a unique hidden temporary file, flushes it to disk, verifies SHA-256, then renames it to the final filename. Interrupted or invalid files are deleted and never appear as completed files.
 
 ## Automated CI verification
 - Builds #81 and #82 succeeded after receiver-side cancellation fixes.
@@ -53,7 +54,7 @@ Last updated: 2026-12-11
 - [x] Preserve Unicode filenames safely on receive (code change committed; awaiting CI verification and later device validation).
 - [x] Light theme and persistent dark/light theme switch.
 - [ ] Online/remote transfer; architecture and provider requirements are documented in REMOTE_TRANSFER_PLAN.md. No provider or credentials are configured.
-- [ ] Byte-offset resume after a broken connection. Current pause/resume works only while the same connection remains alive; Retry starts from the beginning.
+- [ ] Byte-offset resume after a broken connection. Current pause/resume works only while the same connection remains alive; Retry starts from the beginning. Atomic temporary-file finalization now protects completed-file visibility, but it is not durable resume.
 - [ ] Physical-device verification: install/launch, QR camera scan, NSD discovery, hotspot compatibility, TLS fingerprint mismatch, correct/incorrect PIN, cancel, pause/resume, retry, large files and Received Files operations.
 - [ ] Configure the four XferGo signing secrets described in SIGNING_SETUP.md, then run the Signed Android Release workflow to produce a signed Release APK.
 - [ ] Complete real-device acceptance tests in TEST_PLAN.md and fix any failures before calling the app production-ready.
