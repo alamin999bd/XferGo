@@ -128,6 +128,7 @@ private fun SendScreen(files: List<PickedFile>, onBack: () -> Unit, onFilesPicke
     var receiverIp by remember { mutableStateOf("") }
     var pin by remember { mutableStateOf("") }
     var receiverFingerprint by remember { mutableStateOf("") }
+    var pairingNonce by remember { mutableStateOf<String?>(null) }
     var scanningQr by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("Select files, then enter the receiver's IP and PIN.") }
     var sending by remember { mutableStateOf(false) }
@@ -172,6 +173,7 @@ private fun SendScreen(files: List<PickedFile>, onBack: () -> Unit, onFilesPicke
                             receiverIp = session.host
                             pin = session.pin
                             receiverFingerprint = session.fingerprint
+                            pairingNonce = session.nonce
                             status = "QR verified. Review the receiver details, then send."
                         }
                         .onFailure { error -> status = "Invalid pairing QR: ${error.message ?: "unknown error"}" }
@@ -249,17 +251,17 @@ private fun SendScreen(files: List<PickedFile>, onBack: () -> Unit, onFilesPicke
             }
         }
         OutlinedTextField(
-            value = receiverIp, onValueChange = { receiverIp = it.trim() }, modifier = Modifier.fillMaxWidth(),
+            value = receiverIp, onValueChange = { receiverIp = it.trim(); pairingNonce = null }, modifier = Modifier.fillMaxWidth(),
             label = { Text("Receiver IP address") }, placeholder = { Text("Example: 192.168.1.10") },
             singleLine = true, enabled = !sending, colors = transferFieldColors()
         )
         OutlinedTextField(
-            value = receiverFingerprint, onValueChange = { receiverFingerprint = it.filter { ch -> ch in "0123456789abcdefABCDEF:" }.uppercase() }, modifier = Modifier.fillMaxWidth(),
+            value = receiverFingerprint, onValueChange = { receiverFingerprint = it.filter { ch -> ch in "0123456789abcdefABCDEF:" }.uppercase(); pairingNonce = null }, modifier = Modifier.fillMaxWidth(),
             label = { Text("Receiver SHA-256 fingerprint") }, placeholder = { Text("Copy from Receive screen") },
             enabled = !sending, colors = transferFieldColors()
         )
         OutlinedTextField(
-            value = pin, onValueChange = { pin = it.filter(Char::isDigit).take(6) }, modifier = Modifier.fillMaxWidth(),
+            value = pin, onValueChange = { pin = it.filter(Char::isDigit).take(6); pairingNonce = null }, modifier = Modifier.fillMaxWidth(),
             label = { Text("6-digit pairing PIN") }, singleLine = true, enabled = !sending,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword), colors = transferFieldColors()
         )
@@ -279,7 +281,8 @@ private fun SendScreen(files: List<PickedFile>, onBack: () -> Unit, onFilesPicke
                     onError = { error -> MainHandler.post {
                         files.forEach { TransferHistoryStore.add(context, "Sent", it.name, it.size, if (error == "Transfer cancelled") "Cancelled" else "Failed") }
                         sending = false; sendTask = null; status = if (error == "Transfer cancelled") error else "Transfer failed: $error"
-                    } }
+                    } },
+                    pairingNonce = pairingNonce
                 )
             },
             modifier = Modifier.fillMaxWidth(), enabled = files.isNotEmpty() && receiverIp.isNotBlank() && pin.length == 6 && receiverFingerprint.length == 95 && !sending,
@@ -309,16 +312,17 @@ private fun ReceiveScreen(onBack: () -> Unit) {
     val appContext = androidx.compose.ui.platform.LocalContext.current
     val certificateFingerprint = remember { runCatching { TlsIdentity.fingerprint(TlsIdentity.ensureIdentity(appContext)) }.getOrNull() }
     var qrRefresh by remember { mutableIntStateOf(0) }
-    val pairingQr = remember(ip, pin, certificateFingerprint, qrRefresh) {
-        runCatching {
-            PairingQr.createBitmap(PairingQr.payload(PairingQr.Session(
-                host = ip ?: "", port = LocalTransferEngine.DEFAULT_PORT,
-                pin = pin, fingerprint = certificateFingerprint ?: ""
-            )))
-        }.getOrNull()
+    val pairingSession = remember(ip, pin, certificateFingerprint, qrRefresh) {
+        PairingQr.Session(
+            host = ip ?: "", port = LocalTransferEngine.DEFAULT_PORT,
+            pin = pin, fingerprint = certificateFingerprint ?: ""
+        )
+    }
+    val pairingQr = remember(pairingSession) {
+        runCatching { PairingQr.createBitmap(PairingQr.payload(pairingSession)) }.getOrNull()
     }
 
-    DisposableEffect(pin) {
+    DisposableEffect(pin, pairingSession.nonce) {
         var server: ServerSocket? = null
         val nearbyDiscovery = NsdPeerDiscovery(appContext)
         try {
@@ -339,7 +343,9 @@ private fun ReceiveScreen(onBack: () -> Unit) {
                 onError = { message -> MainHandler.post {
                     serverError = message
                     status = "Receiver stopped: $message"
-                } }
+                } },
+                expectedQrNonce = pairingSession.nonce,
+                expectedQrExpiryEpochSeconds = pairingSession.expiresAtEpochSeconds
             )
             nearbyDiscovery.advertise(LocalTransferEngine.DEFAULT_PORT) { message -> MainHandler.post { status = message } }
             status = "Waiting for a sender…"
