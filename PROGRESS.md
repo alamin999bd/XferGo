@@ -40,6 +40,7 @@ Last updated: 2026-12-11
 - Builds #85 and #86 succeeded after adding sender pause/resume.
 - Builds #96 and #97 succeeded after adding sequential group sending (up to 10 receivers).
 - Build #102 succeeded with storage information; Build #109 built and uploaded Debug APK (~28.9 MB) and Source ZIP (~34 KB) after adding the adaptive launcher icon.
+- Build #117 succeeded after the dark/light theme updates and latest documentation. It uploaded XferGo-debug (~28.9 MB) and XferGo-source (~34.9 KB) artifacts.
 - Build #88 succeeded and uploaded XferGo-debug (~28.9 MB) and XferGo-source (~28 KB) artifacts.
 - Earlier CI successes include Builds #34, #35, #36, #37, #40 retry, #52, #57, #58, #64, #67 and #72.
 - CI success verifies compilation and packaging only. It does not prove that two physical devices can connect or transfer files correctly.
