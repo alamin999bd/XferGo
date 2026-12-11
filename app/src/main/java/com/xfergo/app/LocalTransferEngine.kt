@@ -383,8 +383,11 @@ object LocalTransferEngine {
     ): TransferTask {
         val task = TransferTask()
         Thread {
-            val stager = SourceStager(context.cacheDir)
+            val stager = SourceStager(context.noBackupFilesDir)
+            val senderResumeStore = SenderResumeStore(File(context.noBackupFilesDir, "xfergo-sender-resume"))
             val stagedSources = mutableListOf<SourceStager.StagedSource>()
+            var savedTransferId: String? = null
+            var preserveStagedSources = false
             try {
                 task.checkActive()
                 require(pin.length == 6 && pin.all { it.isDigit() }) { "PIN must be 6 digits" }
@@ -429,6 +432,25 @@ object LocalTransferEngine {
                 }
 
                 val transferId = java.util.UUID.randomUUID().toString()
+                senderResumeStore.save(
+                    SenderResumeSession(
+                        transferId = transferId,
+                        receiverFingerprint = receiverFingerprint,
+                        host = host,
+                        port = port,
+                        createdAtMillis = System.currentTimeMillis(),
+                        sources = sources.map { source ->
+                            SenderResumeSource(
+                                name = source.name,
+                                size = source.size,
+                                stagedFileName = source.file.name,
+                                sha256Hex = source.sha256.joinToString("") { byte -> "%02x".format(byte) }
+                            )
+                        }
+                    )
+                )
+                savedTransferId = transferId
+                preserveStagedSources = true
                 var useChunkedProtocol = true
                 var tlsConnection = connectPinned()
                 var output: DataOutputStream
@@ -526,13 +548,22 @@ object LocalTransferEngine {
                     metadataOutput.flush()
                 }
                 task.checkActive()
+                savedTransferId?.let(senderResumeStore::delete)
+                preserveStagedSources = false
                 onComplete()
             } catch (e: Exception) {
+                // Preserve immutable staged sources only for transport I/O failures; explicit
+                // cancellation, receiver rejection and validation failures discard the session.
+                val interruptedByTransport = e is java.io.IOException && e !is InterruptedException
+                if (!interruptedByTransport) {
+                    savedTransferId?.let(senderResumeStore::delete)
+                    preserveStagedSources = false
+                }
                 // Close whichever raw/TLS socket is still attached, including failures during TLS wrapping.
                 task.cancel()
                 onError(if (e is InterruptedException || taskCancelledMessage(e)) "Transfer cancelled" else e.message ?: "Transfer failed")
             } finally {
-                stagedSources.forEach { stager.delete(it) }
+                if (!preserveStagedSources) stagedSources.forEach { stager.delete(it) }
             }
         }.apply { name = "XferGo-Sender"; isDaemon = true }.start()
         return task
