@@ -55,6 +55,8 @@ Last updated: 2026-12-11
 
 - [x] Prepared a backward-compatible, security-focused durable-resume protocol design in DURABLE_RESUME_PLAN.md. The design now explicitly accounts for non-seekable Android picker URIs (immutable source staging required), safe legacy/new protocol negotiation, QR nonce consumption timing and preserving sequential receiver behavior during initial resume implementation.
 - [x] Implemented the isolated resume-manifest persistence layer and unit tests; it is not yet wired into send/receive.
+- [x] Implemented immutable sender source staging and integrated the sender to stream from the staged snapshot; Build #163 passed.
+- [x] Implemented an isolated 1 MiB receiver chunk checkpoint writer and five unit tests covering ordered checkpoints, invalid offsets, oversized chunks and recovery; Build #167 passed. It is not yet connected to the network transfer protocol.
 
 ## Remaining work
 - [x] Sequential group sending to up to 10 receivers.
@@ -62,7 +64,7 @@ Last updated: 2026-12-11
 - [x] Preserve Unicode filenames safely on receive (Build #120 CI verification passed; real-device validation remains pending).
 - [x] Light theme and persistent dark/light theme switch.
 - [ ] Online/remote transfer; architecture and provider requirements are documented in REMOTE_TRANSFER_PLAN.md. No provider or credentials are configured.
-- [ ] Byte-offset resume after a broken connection. Manifest persistence and receiver-side protocol-header groundwork are committed; sender negotiation, safe legacy fallback, chunk checkpoints, immutable sender source staging and reconnect handling remain to be implemented. Current pause/resume works only while the same connection remains alive; Retry starts from the beginning. Atomic temporary-file finalization now protects completed-file visibility, but it is not durable resume.
+- [ ] Byte-offset resume after a broken connection. Manifest persistence, protocol negotiation and pinned legacy fallback are committed. Immutable sender source staging is now integrated (2 GB cache quota, size/hash validation, 16 MB free-space reserve, cancellation cleanup and 24-hour stale cleanup); CI Build #163 passed. A receiver-side 1 MiB chunk checkpoint writer is implemented with fsync-before-manifest ordering, strict offsets, tail truncation and committed-prefix SHA-256 recovery; five unit tests pass in CI Build #167. This is tested groundwork only: network chunk framing, transfer-ID exchange, reconnect negotiation, per-reconnect approval and UI resume controls are not integrated yet. Current pause/resume works only while the same connection remains alive; Retry starts from the beginning.
 - [ ] Physical-device verification: install/launch, QR camera scan, NSD discovery, hotspot compatibility, TLS fingerprint mismatch, correct/incorrect PIN, cancel, pause/resume, retry, large files and Received Files operations.
 - [ ] Configure the four XferGo signing secrets described in SIGNING_SETUP.md, then run the Signed Android Release workflow to produce a signed Release APK.
 - [ ] Complete real-device acceptance tests in TEST_PLAN.md and fix any failures before calling the app production-ready.
