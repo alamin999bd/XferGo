@@ -30,12 +30,14 @@ Last updated: 2026-12-11
 - Build #33 failed during TLS socket integration.
 - Builds #34 and #35 succeeded after the integration/UI changes.
 - Builds #36 and #37 succeeded after socket-cleanup and progress-file corrections.
-- QR generation dependency, payload helper and Receive-screen display are committed; CI verification is pending.
+- QR generation dependency, payload helper and Receive-screen display are committed; Build #40 retry succeeded (Maven Central HTTP 429 was transient).
+- Sender QR scanner added with CameraX + ML Kit; scanner validates scheme/version, exact field set, IPv4, fixed port, six-digit PIN, SHA-256 fingerprint, UUID nonce and five-minute expiry before filling fields. Receiver-side nonce binding is not yet implemented; manual PIN + TLS fingerprint checks remain the actual connection authentication.
 - CI success confirms compilation/package build only; it does not prove two-device runtime interoperability.
 
 ## Not implemented / remaining
 - [x] QR pairing foundation: Receive screen generates a QR containing local IP, port, six-digit PIN, TLS fingerprint, random nonce and 5-minute expiry; user can refresh it.
-- [ ] QR scanning on Sender and strict payload/expiry validation before populating connection fields.
+- [x] Sender QR scanning and strict format/expiry validation before populating connection fields.
+- [ ] Bind QR nonce to the active receiver session (replay prevention); until then, do not describe QR expiry as receiver-enforced.
 - [ ] Pause/resume and retry of interrupted transfers.
 - [ ] Transfer speed display.
 - [ ] Simultaneous multi-device/group sending.
