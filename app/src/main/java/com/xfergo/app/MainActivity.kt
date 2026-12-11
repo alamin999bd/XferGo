@@ -48,10 +48,21 @@ import java.security.SecureRandom
 import java.util.Locale
 import java.util.Collections
 
-private val Navy = Color(0xFF071426)
-private val Panel = Color(0xFF10243B)
-private val Cyan = Color(0xFF35D6E8)
-private val Muted = Color(0xFF9DB3C9)
+private data class XferGoPalette(
+    val background: Color, val panel: Color, val accent: Color, val muted: Color,
+    val onSurface: Color, val onAccent: Color
+)
+private val DarkPalette = XferGoPalette(Color(0xFF071426), Color(0xFF10243B), Color(0xFF35D6E8), Color(0xFF9DB3C9), Color.White, Color(0xFF071426))
+private val LightPalette = XferGoPalette(Color(0xFFF3F7FB), Color.White, Color(0xFF007C91), Color(0xFF526577), Color(0xFF13283D), Color.White)
+private val LocalXferGoPalette = staticCompositionLocalOf { DarkPalette }
+private val Navy: Color
+    @Composable get() = LocalXferGoPalette.current.background
+private val Panel: Color
+    @Composable get() = LocalXferGoPalette.current.panel
+private val Cyan: Color
+    @Composable get() = LocalXferGoPalette.current.accent
+private val Muted: Color
+    @Composable get() = LocalXferGoPalette.current.muted
 private val MainHandler = Handler(Looper.getMainLooper())
 
 private data class PickedFile(val uri: Uri, val name: String, val size: Long)
@@ -60,19 +71,38 @@ private data class ReceiverTarget(val host: String, val pin: String, val fingerp
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val preferences = getSharedPreferences("xfergo_settings", MODE_PRIVATE)
         setContent {
-            MaterialTheme(
-                colorScheme = darkColorScheme(
-                    primary = Cyan, background = Navy, surface = Panel,
-                    onPrimary = Navy, onBackground = Color.White, onSurface = Color.White
-                )
-            ) { XferGoApp(this) }
+            var lightTheme by remember { mutableStateOf(preferences.getBoolean("light_theme", false)) }
+            val palette = if (lightTheme) LightPalette else DarkPalette
+            CompositionLocalProvider(LocalXferGoPalette provides palette) {
+                MaterialTheme(
+                    colorScheme = if (lightTheme) {
+                        lightColorScheme(
+                            primary = palette.accent, background = palette.background, surface = palette.panel,
+                            onPrimary = palette.onAccent, onBackground = palette.onSurface,
+                            onSurface = palette.onSurface, onSurfaceVariant = palette.muted
+                        )
+                    } else {
+                        darkColorScheme(
+                            primary = palette.accent, background = palette.background, surface = palette.panel,
+                            onPrimary = palette.onAccent, onBackground = palette.onSurface,
+                            onSurface = palette.onSurface, onSurfaceVariant = palette.muted
+                        )
+                    }
+                ) {
+                    XferGoApp(this, lightTheme) {
+                        lightTheme = !lightTheme
+                        preferences.edit().putBoolean("light_theme", lightTheme).apply()
+                    }
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun XferGoApp(context: Context) {
+private fun XferGoApp(context: Context, isLightTheme: Boolean, onToggleTheme: () -> Unit) {
     var screen by remember { mutableStateOf("home") }
     var pickedFiles by remember { mutableStateOf<List<PickedFile>>(emptyList()) }
     when (screen) {
@@ -80,30 +110,35 @@ private fun XferGoApp(context: Context) {
         "receive" -> ReceiveScreen { screen = "home" }
         "history" -> HistoryScreen(context, { screen = "home" })
         "received" -> ReceivedFilesScreen(context, { screen = "home" })
-        else -> HomeScreen({ screen = "send" }, { screen = "receive" }, { screen = "history" }, { screen = "received" })
+        else -> HomeScreen({ screen = "send" }, { screen = "receive" }, { screen = "history" }, { screen = "received" }, isLightTheme, onToggleTheme)
     }
 }
 
 @Composable
-private fun HomeScreen(onSend: () -> Unit, onReceive: () -> Unit, onHistory: () -> Unit, onReceived: () -> Unit) {
-    Surface(Modifier.fillMaxSize(), color = Navy) {
+private fun HomeScreen(onSend: () -> Unit, onReceive: () -> Unit, onHistory: () -> Unit, onReceived: () -> Unit, isLightTheme: Boolean, onToggleTheme: () -> Unit) {
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.onPrimary) {
         Column(Modifier.fillMaxSize().padding(22.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("XferGo", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    Text("XferGo", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
                     Text("Fast. Simple. Offline-first.", color = Muted)
                 }
-                Text("● READY", color = Cyan, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                Column(horizontalAlignment = Alignment.End) {
+                    Text("● READY", color = Cyan, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    TextButton(onClick = onToggleTheme) {
+                        Text(if (isLightTheme) "Switch to dark" else "Switch to light", color = Cyan, fontSize = 11.sp)
+                    }
+                }
             }
             Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(24.dp)) {
                 Column(Modifier.padding(20.dp)) {
-                    Text("Share files your way", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Share files your way", color = MaterialTheme.colorScheme.onSurface, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.height(8.dp))
                     Text("Choose files and transfer between nearby devices.", color = Muted)
                     Spacer(Modifier.height(18.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Button(onClick = onSend, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Cyan)) {
-                            Icon(Icons.Default.CallMade, null); Text("  Send", color = Navy)
+                            Icon(Icons.Default.CallMade, null); Text("  Send", color = MaterialTheme.colorScheme.onPrimary)
                         }
                         Button(onClick = onReceive, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF23415D))) {
                             Icon(Icons.Default.CallReceived, null); Text("  Receive")
@@ -114,13 +149,13 @@ private fun HomeScreen(onSend: () -> Unit, onReceive: () -> Unit, onHistory: () 
             Text("QUICK ACCESS", color = Cyan, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             Card(onClick = onReceived, colors = CardDefaults.cardColors(containerColor = Panel)) {
                 Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.FolderOpen, null, tint = Cyan); Text("  Received files", color = Color.White)
+                    Icon(Icons.Default.FolderOpen, null, tint = Cyan); Text("  Received files", color = MaterialTheme.colorScheme.onSurface)
                     Spacer(Modifier.weight(1f)); Text("Browse", color = Cyan, fontSize = 12.sp)
                 }
             }
             Card(onClick = onHistory, colors = CardDefaults.cardColors(containerColor = Panel)) {
                 Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.History, null, tint = Cyan); Text("  Transfer history", color = Color.White)
+                    Icon(Icons.Default.History, null, tint = Cyan); Text("  Transfer history", color = MaterialTheme.colorScheme.onSurface)
                     Spacer(Modifier.weight(1f)); Text("View", color = Cyan, fontSize = 12.sp)
                 }
             }
@@ -197,10 +232,10 @@ private fun SendScreen(files: List<PickedFile>, onBack: () -> Unit, onFilesPicke
         Text("SELECT FILES", color = Cyan, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         Text("Photos, videos, music, documents, APKs and other files are supported.", color = Muted)
         Button(onClick = { picker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Cyan)) {
-            Icon(Icons.Default.FolderOpen, null); Text("  Choose files", color = Navy, fontWeight = FontWeight.Bold)
+            Icon(Icons.Default.FolderOpen, null); Text("  Choose files", color = MaterialTheme.colorScheme.onPrimary, fontWeight = FontWeight.Bold)
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Selected files", color = Color.White, fontWeight = FontWeight.SemiBold)
+            Text("Selected files", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.weight(1f)); Text(files.size.toString(), color = Cyan, fontWeight = FontWeight.Bold)
         }
         if (files.isEmpty()) {
@@ -212,7 +247,7 @@ private fun SendScreen(files: List<PickedFile>, onBack: () -> Unit, onFilesPicke
                         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(fileIcon(file.name), null, tint = Cyan); Spacer(Modifier.width(10.dp))
                             Column(Modifier.weight(1f)) {
-                                Text(file.name, color = Color.White, maxLines = 2)
+                                Text(file.name, color = MaterialTheme.colorScheme.onSurface, maxLines = 2)
                                 Text(formatSize(file.size), color = Muted, fontSize = 12.sp)
                             }
                         }
@@ -255,7 +290,7 @@ private fun SendScreen(files: List<PickedFile>, onBack: () -> Unit, onFilesPicke
             }, colors = CardDefaults.cardColors(containerColor = Panel)) {
                 Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text(peer.first, color = Color.White, fontWeight = FontWeight.SemiBold)
+                        Text(peer.first, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
                         Text(peer.second, color = Muted, fontSize = 12.sp)
                     }
                     Text("Select", color = Cyan)
@@ -296,7 +331,7 @@ private fun SendScreen(files: List<PickedFile>, onBack: () -> Unit, onFilesPicke
             groupTargets.forEachIndexed { index, target ->
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("Receiver ${index + 1}", color = Color.White, fontWeight = FontWeight.SemiBold)
+                        Text("Receiver ${index + 1}", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
                         Text(target.host, color = Muted, fontSize = 12.sp)
                     }
                     TextButton(onClick = { groupTargets = groupTargets.filterIndexed { i, _ -> i != index } }, enabled = !sending) {
@@ -343,7 +378,7 @@ private fun SendScreen(files: List<PickedFile>, onBack: () -> Unit, onFilesPicke
             },
             modifier = Modifier.fillMaxWidth(), enabled = files.isNotEmpty() && (groupTargets.isNotEmpty() || (receiverIp.isNotBlank() && pin.length == 6 && receiverFingerprint.length == 95)) && !sending,
             colors = ButtonDefaults.buttonColors(containerColor = Cyan)
-        ) { Text(if (sending) "Sending…" else if (retryAvailable) "Retry transfer" else if (groupTargets.isNotEmpty()) "Send to group" else "Connect & Send", color = Navy, fontWeight = FontWeight.Bold) }
+        ) { Text(if (sending) "Sending…" else if (retryAvailable) "Retry transfer" else if (groupTargets.isNotEmpty()) "Send to group" else "Connect & Send", color = MaterialTheme.colorScheme.onPrimary, fontWeight = FontWeight.Bold) }
         if (sending) {
             OutlinedButton(
                 onClick = {
@@ -372,7 +407,7 @@ private fun SendScreen(files: List<PickedFile>, onBack: () -> Unit, onFilesPicke
                     }
                     Column(horizontalAlignment = Alignment.End) {
                         Text("TIME LEFT", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                        Text(etaText, color = Color.White, fontSize = 12.sp)
+                        Text(etaText, color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
                     }
                 }
             }
@@ -487,12 +522,12 @@ private fun ReceiveScreen(onBack: () -> Unit) {
             Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Icon(Icons.Default.CallReceived, null, tint = Cyan)
                 if (receiving) {
-                    Text("RECEIVING: $receiveFileName", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text("RECEIVING: $receiveFileName", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     LinearProgressIndicator(progress = { receiveFileProgress }, modifier = Modifier.fillMaxWidth(), color = Cyan)
                     Text("Current file: $receiveProgressText", color = Muted, fontSize = 11.sp)
                     Text("OVERALL TRANSFER", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                     LinearProgressIndicator(progress = { receiveOverallProgress }, modifier = Modifier.fillMaxWidth(), color = Cyan)
-                    Text("${(receiveOverallProgress * 100).toInt()}% received", color = Color.White, fontSize = 12.sp)
+                    Text("${(receiveOverallProgress * 100).toInt()}% received", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Column {
                             Text("RECEIVE SPEED", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
@@ -500,7 +535,7 @@ private fun ReceiveScreen(onBack: () -> Unit) {
                         }
                         Column(horizontalAlignment = Alignment.End) {
                             Text("TIME LEFT", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                            Text(receiveEtaText, color = Color.White, fontSize = 12.sp)
+                            Text(receiveEtaText, color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
                         }
                     }
                     OutlinedButton(
@@ -516,16 +551,16 @@ private fun ReceiveScreen(onBack: () -> Unit) {
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("Cancel incoming transfer") }
                 }
-                Text("Ready to receive", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text("Ready to receive", color = MaterialTheme.colorScheme.onSurface, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 Text("Connect both phones to the same Wi-Fi network or turn on one phone's hotspot.", color = Muted)
                 Text("YOUR IP ADDRESS", color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                Text(ip ?: "IP not detected — check Wi-Fi/hotspot", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                Text(ip ?: "IP not detected — check Wi-Fi/hotspot", color = MaterialTheme.colorScheme.onSurface, fontSize = 19.sp, fontWeight = FontWeight.Bold)
                 Text("PORT  ${LocalTransferEngine.DEFAULT_PORT}", color = Muted, fontSize = 12.sp)
                 Text("TLS SHA-256 FINGERPRINT", color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                Text(certificateFingerprint ?: "Could not create secure device identity", color = Color.White, fontSize = 10.sp)
+                Text(certificateFingerprint ?: "Could not create secure device identity", color = MaterialTheme.colorScheme.onSurface, fontSize = 10.sp)
                 Text("Copy this fingerprint to the sender device before connecting.", color = Muted, fontSize = 11.sp)
                 Text("PAIRING PIN", color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                Text(pin, color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Bold, letterSpacing = 6.sp)
+                Text(pin, color = MaterialTheme.colorScheme.onSurface, fontSize = 32.sp, fontWeight = FontWeight.Bold, letterSpacing = 6.sp)
                 Text("SCAN TO PAIR", color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 if (pairingQr != null) {
                     ComposeImage(bitmap = pairingQr.asImageBitmap(), contentDescription = "XferGo pairing QR code", modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp))
@@ -539,7 +574,7 @@ private fun ReceiveScreen(onBack: () -> Unit) {
         }
         if (received.isNotEmpty()) {
             Text("RECEIVED FILES", color = Cyan, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-            received.forEach { file -> Text("✓ ${file.name}", color = Color.White, fontSize = 13.sp) }
+            received.forEach { file -> Text("✓ ${file.name}", color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp) }
             Text("Saved in XferGo's app storage under Received.", color = Muted, fontSize = 12.sp)
         }
         Text("Keep this screen open while receiving. Nearby discovery works on the same Wi-Fi/hotspot; manual IP entry remains available. Senders are handled one at a time. TLS encrypts the connection; the sender must verify this screen’s fingerprint.", color = Muted, fontSize = 12.sp)
@@ -552,7 +587,7 @@ private fun HistoryScreen(context: Context, onBack: () -> Unit) {
     var records by remember { mutableStateOf(TransferHistoryStore.read(context)) }
     ScreenFrame("Transfer history", onBack) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Recent transfers", color = Color.White, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            Text("Recent transfers", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
             TextButton(onClick = { TransferHistoryStore.clear(context); records = emptyList() }, enabled = records.isNotEmpty()) {
                 Text("Clear history", color = Cyan)
             }
@@ -568,7 +603,7 @@ private fun HistoryScreen(context: Context, onBack: () -> Unit) {
                     Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
                         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(item.fileName, color = Color.White, fontWeight = FontWeight.SemiBold,
+                                Text(item.fileName, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold,
                                     modifier = Modifier.weight(1f), maxLines = 2)
                                 Text(item.status, color = if (item.status == "Completed") Cyan else Muted, fontSize = 11.sp)
                             }
@@ -585,11 +620,11 @@ private fun HistoryScreen(context: Context, onBack: () -> Unit) {
 
 @Composable
 private fun ScreenFrame(title: String, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    Surface(Modifier.fillMaxSize(), color = Navy) {
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.onPrimary) {
         Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back", tint = Color.White) }
-                Text(title, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back", tint = MaterialTheme.colorScheme.onSurface) }
+                Text(title, color = MaterialTheme.colorScheme.onSurface, fontSize = 24.sp, fontWeight = FontWeight.Bold)
             }
             content()
         }
