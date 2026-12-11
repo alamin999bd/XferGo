@@ -28,7 +28,7 @@ Last updated: 2026-12-11
 - [x] Android Keystore-backed RSA-2048 TLS identity and SHA-256 certificate fingerprint pinning.
 - [x] QR pairing and camera scanning; payload includes IP, port, PIN, TLS fingerprint, single-use nonce and five-minute expiry.
 - [x] Receiver PIN rate limiting: five failed attempts cause a 60-second lockout.
-- [x] Received Files manager: browse, open, share, export through Android document picker and delete.
+- [x] Received Files manager: browse, open, share, export through Android document picker and delete; shows total received-file size and device available space. Build #102 succeeded.
 - [x] CI packages Debug APK and Source ZIP artifacts.
 - [x] Stable Release signing configuration and manual signed-release workflow prepared; requires four repository Actions secrets.
 
@@ -44,6 +44,7 @@ Last updated: 2026-12-11
 ## Remaining work
 - [x] Sequential group sending to up to 10 receivers.
 - [ ] Simultaneous multi-device receiving/sending remains unimplemented.
+- [ ] Light theme and an in-app dark/light theme switch.
 - [ ] Online/remote transfer; architecture and provider requirements are documented in REMOTE_TRANSFER_PLAN.md. No provider or credentials are configured.
 - [ ] Byte-offset resume after a broken connection. Current pause/resume works only while the same connection remains alive; Retry starts from the beginning.
 - [ ] Physical-device verification: install/launch, QR camera scan, NSD discovery, hotspot compatibility, TLS fingerprint mismatch, correct/incorrect PIN, cancel, pause/resume, retry, large files and Received Files operations.
