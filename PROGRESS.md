@@ -50,6 +50,7 @@ Last updated: 2026-12-11
 
 ## Automated CI verification
 - Build #240 completed successfully after the multi-file completed-checkpoint changes: all unit tests, Debug APK build, APK upload, Source ZIP packaging and upload passed.
+- Build #248 passed the loopback socket interruption/reconnect test plus all unit tests, Debug APK build and APK/Source ZIP artifact upload steps.
 - Builds #168, #169 and #170 completed successfully. All unit tests, Debug APK builds, APK uploads and Source ZIP packaging/uploads passed.
 - Build #167 passed the isolated durable chunk writer tests, Debug APK build and artifact packaging.
 - Build #163 passed source staging tests, Debug APK build and artifact packaging.
@@ -64,7 +65,8 @@ Last updated: 2026-12-11
 - [x] Add reconnect negotiation that loads the sender session, validates staged file size/hash and same pinned receiver certificate, then repeats PIN validation and receiver approval. Integrated into LocalTransferEngine; physical reconnect tests remain pending.
 - [x] Connect DurableChunkWriter to incoming chunk handling with per-chunk fsync and manifest checkpointing; validate offsets and finalize only after full-file SHA-256. Reconnect loads and verifies the saved checkpoint before continuing.
 - [x] Add Send-screen Interrupted Transfers list with Resume and Cancel; ordinary Retry remains restart-from-zero.
-- [ ] Add end-to-end socket tests for interruption/reconnect, process restart, replay and legacy/new negotiation. Unit tests now cover completed-file boundary recovery and multi-file advancement, but live socket fault injection and two-device tests remain pending. Low-storage and duplicate-name physical tests remain pending.
+- [x] Add a loopback socket integration test that disconnects after a durable chunk, reconnects with the same transfer ID, resumes at the committed offset, verifies the full SHA-256 and finalizes the file; Build #248 passed.
+- [ ] Extend socket integration coverage to the full LocalTransferEngine accept/approval/TLS path, process restart, replay and legacy/new negotiation. Two-device, low-storage and duplicate-name tests remain pending.
 - [ ] Simultaneous multi-device receiving/sending remains unimplemented; current group sending is sequential.
 - [ ] Online/remote transfer; architecture and provider requirements are documented in REMOTE_TRANSFER_PLAN.md. No provider or credentials are configured.
 - [x] Public Downloads/MediaStore save added for Android 10+; older Android versions use SAF export. Device verification remains pending.
