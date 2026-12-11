@@ -116,7 +116,7 @@ private fun XferGoApp(context: Context, isLightTheme: Boolean, onToggleTheme: ()
 
 @Composable
 private fun HomeScreen(onSend: () -> Unit, onReceive: () -> Unit, onHistory: () -> Unit, onReceived: () -> Unit, isLightTheme: Boolean, onToggleTheme: () -> Unit) {
-    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.onPrimary) {
+    Surface(Modifier.fillMaxSize(), color = Navy) {
         Column(Modifier.fillMaxSize().padding(22.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -620,7 +620,7 @@ private fun HistoryScreen(context: Context, onBack: () -> Unit) {
 
 @Composable
 private fun ScreenFrame(title: String, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.onPrimary) {
+    Surface(Modifier.fillMaxSize(), color = Navy) {
         Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back", tint = MaterialTheme.colorScheme.onSurface) }
