@@ -27,7 +27,14 @@ internal class ReceiverResumeCoordinator(
         )
         val manifest = manifestStore.load(request.transferId) ?: return empty
         return try {
-            require(manifest.receiverFingerprint == receiverFingerprint) {
+            require(sameDigest(
+                request.receiverFingerprint.toByteArray(Charsets.UTF_8),
+                receiverFingerprint.toByteArray(Charsets.UTF_8)
+            )) { "Resume request targets a different receiver identity" }
+            require(sameDigest(
+                manifest.receiverFingerprint.toByteArray(Charsets.UTF_8),
+                receiverFingerprint.toByteArray(Charsets.UTF_8)
+            )) {
                 "Resume belongs to a different receiver identity"
             }
             val source = request.files.getOrNull(manifest.fileIndex)
