@@ -27,7 +27,11 @@ data class ResumeManifest(
 class ResumeManifestStore(
     private val directory: File,
     private val maxRecords: Int = DEFAULT_MAX_RECORDS,
-    private val retentionMillis: Long = DEFAULT_RETENTION_MILLIS
+    private val retentionMillis: Long = DEFAULT_RETENTION_MILLIS,
+    private val atomicReplace: (File, File) -> Unit = { temp, target ->
+        Files.move(temp.toPath(), target.toPath(),
+            StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+    }
 ) {
     init {
         require(maxRecords in 1..100)
@@ -64,8 +68,7 @@ class ResumeManifestStore(
                 out.flush()
                 raw.fd.sync()
             }
-            Files.move(temp.toPath(), target.toPath(),
-                StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            atomicReplace(temp, target)
         } finally {
             if (temp.exists()) temp.delete()
         }
