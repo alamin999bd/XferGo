@@ -249,8 +249,7 @@ private fun ScreenFrame(title: String, onBack: () -> Unit, content: @Composable 
     Surface(Modifier.fillMaxSize(), color = Navy) {
         Column(
             Modifier.fillMaxSize().padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-            content = content
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) {
