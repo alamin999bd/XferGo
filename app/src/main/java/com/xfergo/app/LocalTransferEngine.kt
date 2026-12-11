@@ -10,6 +10,8 @@ import java.io.DataOutputStream
 import java.io.File
 import java.net.ServerSocket
 import java.net.Socket
+import javax.net.ssl.SSLServerSocket
+import javax.net.ssl.SSLSocket
 import java.net.InetSocketAddress
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.CompletableFuture
@@ -17,8 +19,8 @@ import java.util.concurrent.TimeUnit
 import java.security.MessageDigest
 
 /**
- * First LAN-transfer protocol layer. Both phones must share a Wi-Fi/hotspot network.
- * The six-digit PIN authenticates the session; this initial transport is not encrypted.
+ * TLS-protected LAN transfer. Both phones must share a Wi-Fi/hotspot network.
+ * The receiver certificate fingerprint is verified by the sender before any protocol data is exchanged.
  */
 object LocalTransferEngine {
     const val DEFAULT_PORT = 43821
@@ -61,13 +63,14 @@ object LocalTransferEngine {
         port: Int = DEFAULT_PORT
     ): ServerSocket {
         require(pin.length == 6 && pin.all { it.isDigit() }) { "PIN must be 6 digits" }
-        val server = ServerSocket(port)
+        val server = TlsIdentity.serverContext(context).serverSocketFactory.createServerSocket(port) as SSLServerSocket
         Thread {
             server.use { listener ->
                 while (!listener.isClosed) {
                     try {
-                        listener.accept().use { socket ->
+                        (listener.accept() as SSLSocket).use { socket ->
                             socket.soTimeout = 60_000
+                            socket.startHandshake()
                             receiveOne(context.applicationContext, socket, pin, onRequest, onComplete)
                         }
                     } catch (e: Exception) {
@@ -154,6 +157,7 @@ object LocalTransferEngine {
         context: Context,
         host: String,
         pin: String,
+        receiverFingerprint: String,
         uris: List<Uri>,
         onProgress: (Long, Long) -> Unit,
         onComplete: () -> Unit,
@@ -184,14 +188,19 @@ object LocalTransferEngine {
                     Source(uri, name.take(240), size)
                 }
                 task.checkActive()
-                val socket = Socket()
-                task.attach(socket)
-                socket.use { connection ->
-                    connection.connect(InetSocketAddress(host, port), 10_000)
-                    connection.soTimeout = 60_000
+                require(receiverFingerprint.isNotBlank()) { "Receiver certificate fingerprint is required" }
+                val rawSocket = Socket()
+                task.attach(rawSocket)
+                rawSocket.connect(InetSocketAddress(host, port), 10_000)
+                val connection = TlsIdentity.pinnedClientContext(receiverFingerprint)
+                    .socketFactory.createSocket(rawSocket, host, port, true) as SSLSocket
+                task.attach(connection)
+                connection.use { tlsConnection ->
+                    tlsConnection.soTimeout = 60_000
+                    tlsConnection.startHandshake()
                     task.checkActive()
-                    val output = DataOutputStream(BufferedOutputStream(connection.getOutputStream()))
-                    val input = DataInputStream(BufferedInputStream(connection.getInputStream()))
+                    val output = DataOutputStream(BufferedOutputStream(tlsConnection.getOutputStream()))
+                    val input = DataInputStream(BufferedInputStream(tlsConnection.getInputStream()))
                     output.writeInt(MAGIC)
                     output.writeUTF(pin)
                     output.writeInt(sources.size)
