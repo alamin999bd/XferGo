@@ -122,6 +122,7 @@ private fun SendScreen(files: List<PickedFile>, onBack: () -> Unit, onFilesPicke
     var pin by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("Select files, then enter the receiver's IP and PIN.") }
     var sending by remember { mutableStateOf(false) }
+    var sendTask by remember { mutableStateOf<LocalTransferEngine.TransferTask?>(null) }
     var progress by remember { mutableFloatStateOf(0f) }
     var progressText by remember { mutableStateOf("") }
 
@@ -174,19 +175,22 @@ private fun SendScreen(files: List<PickedFile>, onBack: () -> Unit, onFilesPicke
         Button(
             onClick = {
                 sending = true; progress = 0f; progressText = ""; status = "Connecting and waiting for receiver approval…"
-                LocalTransferEngine.sendFiles(
+                sendTask = LocalTransferEngine.sendFiles(
                     context, receiverIp, pin, files.map { it.uri },
                     onProgress = { sent, total -> MainHandler.post {
                         progress = if (total > 0L) (sent.toDouble() / total).toFloat().coerceIn(0f, 1f) else 0f
                         progressText = "${formatSize(sent)} / ${formatSize(total)}"
                     } },
-                    onComplete = { MainHandler.post { sending = false; progress = 1f; status = "Transfer completed successfully." } },
-                    onError = { error -> MainHandler.post { sending = false; status = "Transfer failed: $error" } }
+                    onComplete = { MainHandler.post { sending = false; sendTask = null; progress = 1f; status = "Transfer completed successfully." } },
+                    onError = { error -> MainHandler.post { sending = false; sendTask = null; status = if (error == "Transfer cancelled") error else "Transfer failed: $error" } }
                 )
             },
             modifier = Modifier.fillMaxWidth(), enabled = files.isNotEmpty() && receiverIp.isNotBlank() && pin.length == 6 && !sending,
             colors = ButtonDefaults.buttonColors(containerColor = Cyan)
         ) { Text(if (sending) "Sending…" else "Connect & Send", color = Navy, fontWeight = FontWeight.Bold) }
+        if (sending) {
+            OutlinedButton(onClick = { sendTask?.cancel(); status = "Cancelling transfer…" }, modifier = Modifier.fillMaxWidth()) { Text("Cancel transfer") }
+        }
         if (sending || progress > 0f) {
             LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth(), color = Cyan)
             Text(progressText, color = Muted, fontSize = 12.sp)
@@ -273,7 +277,7 @@ private fun ReceiveScreen(onBack: () -> Unit) {
             received.forEach { file -> Text("✓ ${file.name}", color = Color.White, fontSize = 13.sp) }
             Text("Saved in XferGo's app storage under Received.", color = Muted, fontSize = 12.sp)
         }
-        Text("Keep this screen open while receiving. The first LAN version accepts one sender per session. Transfer is not encrypted yet.", color = Muted, fontSize = 12.sp)
+        Text("Keep this screen open while receiving. Senders are handled one at a time; the next sender can connect after the current session ends. Transfer is not encrypted yet.", color = Muted, fontSize = 12.sp)
     }
 }
 
