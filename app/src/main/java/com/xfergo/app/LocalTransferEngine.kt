@@ -218,6 +218,10 @@ object LocalTransferEngine {
         if (usesQrPairing) {
             require(qrNonceConsumed.compareAndSet(false, true)) { "Pairing QR has already been used. Refresh the QR code." }
         }
+        val chunkedTransfer = protocolHeader.capabilities and TransferProtocol.CHUNKED_TRANSFER_CAPABILITY != 0
+        val negotiatedTransferId = if (chunkedTransfer) input.readUTF().also { id ->
+            require(runCatching { java.util.UUID.fromString(id).toString() == id }.getOrDefault(false)) { "Invalid transfer ID" }
+        } else null
         val count = protocolHeader.fileCount
         val entries = ArrayList<IncomingFile>(count)
         repeat(count) {
@@ -261,7 +265,7 @@ object LocalTransferEngine {
         val buffer = ByteArray(BUFFER_SIZE)
         var totalReceived = 0L
         val transferStartedAtNanos = System.nanoTime()
-        for (entry in entries) {
+        for ((fileIndex, entry) in entries.withIndex()) {
             var fileReceived = 0L
             val safeName = safeReceivedFileName(entry.name)
             var target = File(directory, safeName)
@@ -282,10 +286,22 @@ object LocalTransferEngine {
                     BufferedOutputStream(rawOut, BUFFER_SIZE).use { fileOut ->
                         var remaining = entry.size
                         while (remaining > 0) {
-                            val read = input.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
-                            require(read > 0) { "Connection ended before file completed" }
-                            fileOut.write(buffer, 0, read)
-                            digest.update(buffer, 0, read)
+                            val read: Int
+                            if (chunkedTransfer) {
+                                val frame = TransferChunkFrame.read(input)
+                                require(frame.transferId == negotiatedTransferId) { "Chunk belongs to a different transfer" }
+                                require(frame.fileIndex == fileIndex) { "Chunk file index mismatch" }
+                                require(frame.offset == fileReceived) { "Chunk offset mismatch" }
+                                require(frame.bytes.size.toLong() <= remaining) { "Chunk exceeds declared file size" }
+                                fileOut.write(frame.bytes)
+                                digest.update(frame.bytes)
+                                read = frame.bytes.size
+                            } else {
+                                read = input.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
+                                require(read > 0) { "Connection ended before file completed" }
+                                fileOut.write(buffer, 0, read)
+                                digest.update(buffer, 0, read)
+                            }
                             remaining -= read
                             fileReceived += read
                             totalReceived += read
@@ -375,6 +391,8 @@ object LocalTransferEngine {
                     return tls
                 }
 
+                val transferId = java.util.UUID.randomUUID().toString()
+                var useChunkedProtocol = true
                 var tlsConnection = connectPinned()
                 var output: DataOutputStream
                 var input: DataInputStream
@@ -384,7 +402,11 @@ object LocalTransferEngine {
                     output.writeInt(MAGIC)
                     output.writeUTF(pairingNonce.orEmpty())
                     output.writeUTF(pin)
-                    TransferProtocol.writeVersionedHeader(output, sources.size, maxFiles = MAX_FILES)
+                    TransferProtocol.writeVersionedHeader(
+                        output, sources.size,
+                        capabilities = TransferProtocol.CHUNKED_TRANSFER_CAPABILITY,
+                        maxFiles = MAX_FILES
+                    )
                     output.flush()
                     val acknowledgement = input.readUnsignedByte()
                     require(acknowledgement == TransferProtocol.VERSIONED_HEADER_ACK) { "Receiver returned an invalid protocol acknowledgement" }
@@ -393,6 +415,7 @@ object LocalTransferEngine {
                     // A fresh TLS handshake must validate the exact same pinned certificate.
                     runCatching { tlsConnection.close() }
                     task.checkActive()
+                    useChunkedProtocol = false
                     tlsConnection = connectPinned()
                     output = DataOutputStream(BufferedOutputStream(tlsConnection.getOutputStream()))
                     input = DataInputStream(BufferedInputStream(tlsConnection.getInputStream()))
@@ -409,6 +432,7 @@ object LocalTransferEngine {
                     task.attach(activeConnection)
                     val metadataOutput = output
                     val responseInput = input
+                    if (useChunkedProtocol) metadataOutput.writeUTF(transferId)
                     sources.forEach { task.checkActive(); metadataOutput.writeUTF(it.name); metadataOutput.writeLong(it.size) }
                     metadataOutput.flush()
                     task.checkActive()
@@ -422,18 +446,30 @@ object LocalTransferEngine {
                     var sent = 0L
                     val transferStartedAtNanos = System.nanoTime()
                     val buffer = ByteArray(BUFFER_SIZE)
-                    for (source in sources) {
+                    for ((fileIndex, source) in sources.withIndex()) {
                         task.checkActive()
                         val digest = MessageDigest.getInstance("SHA-256")
+                        var fileOffset = 0L
                         FileInputStream(source.file).use { fileIn ->
                             var remaining = source.size
                             while (remaining > 0) {
                                 task.checkActive()
                                 task.awaitIfPaused()
-                                val read = fileIn.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
+                                val read = fileIn.read(
+                                    buffer, 0,
+                                    minOf((if (useChunkedProtocol) TransferChunkFrame.MAX_CHUNK_BYTES else buffer.size).toLong(), remaining).toInt()
+                                )
                                 require(read > 0) { "Could not read " + source.name }
-                                metadataOutput.write(buffer, 0, read)
+                                if (useChunkedProtocol) {
+                                    TransferChunkFrame.write(
+                                        metadataOutput,
+                                        TransferChunkFrame.Frame(transferId, fileIndex, fileOffset, buffer.copyOf(read))
+                                    )
+                                } else {
+                                    metadataOutput.write(buffer, 0, read)
+                                }
                                 digest.update(buffer, 0, read)
+                                fileOffset += read
                                 remaining -= read
                                 sent += read
                                 val elapsedNanos = (System.nanoTime() - transferStartedAtNanos).coerceAtLeast(1L)
