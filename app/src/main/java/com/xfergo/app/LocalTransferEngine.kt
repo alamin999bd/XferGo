@@ -630,6 +630,23 @@ object LocalTransferEngine {
         return task
     }
 
+    fun discardResumeSession(context: Context, transferId: String) {
+        val store = SenderResumeStore(File(context.noBackupFilesDir, "xfergo-sender-resume"))
+        val session = store.load(transferId) ?: return
+        val stager = SourceStager(context.noBackupFilesDir)
+        val root = File(context.noBackupFilesDir, "xfergo-staging").canonicalFile
+        session.sources.forEach { source ->
+            val file = File(root, source.stagedFileName).canonicalFile
+            if (file.parentFile == root && file.name.matches(Regex("""\.xfergo-source-[0-9a-f-]{36}\.bin"""))) {
+                val digest = ByteArray(32) { index ->
+                    source.sha256Hex.substring(index * 2, index * 2 + 2).toInt(16).toByte()
+                }
+                stager.delete(SourceStager.StagedSource(source.name, source.size, file, digest))
+            }
+        }
+        store.delete(transferId)
+    }
+
     /**
      * Reconnects using a persisted sender session. The receiver still requires TLS pinning,
      * the six-digit PIN and a fresh approval before returning a durable byte offset.
