@@ -36,6 +36,7 @@ Last updated: 2026-12-11
 - [x] Receive-side filename sanitization now preserves Unicode letters/marks (including Bangla), normalizes names to NFC, and still blocks path separators/control characters and leading-dot traversal names.
 - [x] Receiver checks available storage before accepting transfer payloads and returns a clear insufficient-space reason to the sender; aggregate file-size overflow is rejected safely. Builds #122–#124 succeeded; low-storage behavior still needs device validation.
 - [x] Receiver writes each incoming file to a unique hidden temporary file, flushes it to disk, verifies SHA-256, then renames it to the final filename. Interrupted or invalid files are deleted during normal error handling; abandoned `.part` files older than 24 hours are cleaned when the receiver starts.
+- [x] Added the first durable-resume implementation foundation: a private binary manifest store with strict transfer/file/offset/fingerprint validation, atomic file replacement, a 20-record cap, seven-day expiry, and stale temporary-metadata cleanup. Added unit tests for save/load, invalid offsets, unsafe filenames, expiry and deletion. This store is not yet connected to the transfer protocol; byte-offset resume is still not enabled.
 
 ## Automated CI verification
 - Builds #81 and #82 succeeded after receiver-side cancellation fixes.
@@ -48,7 +49,8 @@ Last updated: 2026-12-11
 - Earlier CI successes include Builds #34, #35, #36, #37, #40 retry, #52, #57, #58, #64, #67 and #72.
 - CI success verifies compilation and packaging only. It does not prove that two physical devices can connect or transfer files correctly.
 
-- [x] Prepared a backward-compatible, security-focused durable-resume protocol design in DURABLE_RESUME_PLAN.md; implementation remains pending.
+- [x] Prepared a backward-compatible, security-focused durable-resume protocol design in DURABLE_RESUME_PLAN.md.
+- [x] Implemented the isolated resume-manifest persistence layer and unit tests; it is not yet wired into send/receive.
 
 ## Remaining work
 - [x] Sequential group sending to up to 10 receivers.
@@ -56,7 +58,7 @@ Last updated: 2026-12-11
 - [x] Preserve Unicode filenames safely on receive (code change committed; awaiting CI verification and later device validation).
 - [x] Light theme and persistent dark/light theme switch.
 - [ ] Online/remote transfer; architecture and provider requirements are documented in REMOTE_TRANSFER_PLAN.md. No provider or credentials are configured.
-- [ ] Byte-offset resume after a broken connection. Current pause/resume works only while the same connection remains alive; Retry starts from the beginning. Atomic temporary-file finalization now protects completed-file visibility, but it is not durable resume.
+- [ ] Byte-offset resume after a broken connection. Manifest persistence groundwork and unit tests are committed, but protocol negotiation, chunk checkpoints, sender source reopening and reconnect handling remain to be implemented. Current pause/resume works only while the same connection remains alive; Retry starts from the beginning. Atomic temporary-file finalization now protects completed-file visibility, but it is not durable resume.
 - [ ] Physical-device verification: install/launch, QR camera scan, NSD discovery, hotspot compatibility, TLS fingerprint mismatch, correct/incorrect PIN, cancel, pause/resume, retry, large files and Received Files operations.
 - [ ] Configure the four XferGo signing secrets described in SIGNING_SETUP.md, then run the Signed Android Release workflow to produce a signed Release APK.
 - [ ] Complete real-device acceptance tests in TEST_PLAN.md and fix any failures before calling the app production-ready.
