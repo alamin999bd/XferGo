@@ -267,6 +267,9 @@ class TlsPinningSocketIntegrationTest {
                         output.write(byteArrayOf(0x41, 0x42, 0x43))
                         output.flush()
                     }
+                    // Close the client first so the TLS close_notify exchange cannot deadlock
+                    // against the server thread while the test waits for it to finish.
+                    socket.close()
                     thread.join(10_000L)
                     assertTrue("Combined TLS/PIN/approval server timed out at " + serverPhase.get() + "; stack=" + thread.stackTrace.joinToString(" <- "), !thread.isAlive)
                     assertEquals(null, serverFailure.get())
