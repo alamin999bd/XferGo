@@ -15,7 +15,7 @@ XferGo is an Android-first file-sharing app built around offline, phone-to-phone
 - Cancel, pause and resume an active send; retry a failed/cancelled send from the beginning.
 - Build a send group of up to 10 receivers by scanning or entering each receiver's pairing details; the app sends to them sequentially, not simultaneously.
 - Cancel an incoming transfer while keeping the receiver available.
-- Browse, open, share, export and delete received files.
+- Browse, open, share, export and delete received files; view received-file storage usage and device space available.
 - Keep a local transfer history.
 
 ## Offline operation
