@@ -99,6 +99,7 @@ object LocalTransferEngine {
         onRequest: (List<IncomingFile>, (Boolean) -> Unit) -> Unit,
         onComplete: (List<File>) -> Unit,
         onError: (String) -> Unit,
+        onReceiveProgress: (String, Long, Long, Long, Long, Long, Long) -> Unit = { _, _, _, _, _, _, _ -> },
         port: Int = DEFAULT_PORT,
         expectedQrNonce: String? = null,
         expectedQrExpiryEpochSeconds: Long? = null
@@ -123,7 +124,7 @@ object LocalTransferEngine {
                         try {
                             socket.soTimeout = 60_000
                             socket.startHandshake()
-                            receiveOne(context.applicationContext, socket, pin, onRequest, onComplete, expectedQrNonce, expectedQrExpiryEpochSeconds, qrNonceConsumed, pinAttemptLimiter)
+                            receiveOne(context.applicationContext, socket, pin, onRequest, onComplete, onReceiveProgress, expectedQrNonce, expectedQrExpiryEpochSeconds, qrNonceConsumed, pinAttemptLimiter)
                         } catch (e: Exception) {
                             if (!listener.isClosed) {
                                 onError("Connection failed: ${e.message ?: "Receive failed"}. Receiver is still listening.")
@@ -142,6 +143,7 @@ object LocalTransferEngine {
         expectedPin: String,
         onRequest: (List<IncomingFile>, (Boolean) -> Unit) -> Unit,
         onComplete: (List<File>) -> Unit,
+        onReceiveProgress: (String, Long, Long, Long, Long, Long, Long) -> Unit,
         expectedQrNonce: String?,
         expectedQrExpiryEpochSeconds: Long?,
         qrNonceConsumed: AtomicBoolean,
@@ -182,7 +184,11 @@ object LocalTransferEngine {
         val directory = File(context.getExternalFilesDir(null), "Received").apply { mkdirs() }
         val saved = ArrayList<File>(count)
         val buffer = ByteArray(BUFFER_SIZE)
+        val totalBytes = entries.sumOf { it.size }
+        var totalReceived = 0L
+        val transferStartedAtNanos = System.nanoTime()
         for (entry in entries) {
+            var fileReceived = 0L
             val safeName = entry.name.substringAfterLast('/').substringAfterLast('\\')
                 .replace(Regex("[^A-Za-z0-9._ -]"), "_").take(120).ifBlank { "received_file" }
             var target = File(directory, safeName)
@@ -205,6 +211,15 @@ object LocalTransferEngine {
                         fileOut.write(buffer, 0, read)
                         digest.update(buffer, 0, read)
                         remaining -= read
+                        fileReceived += read
+                        totalReceived += read
+                        val elapsedNanos = (System.nanoTime() - transferStartedAtNanos).coerceAtLeast(1L)
+                        val speedBytesPerSecond = ((totalReceived.toDouble() * 1_000_000_000.0) / elapsedNanos.toDouble()).toLong().coerceAtLeast(0L)
+                        val remainingBytes = (totalBytes - totalReceived).coerceAtLeast(0L)
+                        val etaSeconds = if (speedBytesPerSecond > 0L) {
+                            remainingBytes / speedBytesPerSecond + if (remainingBytes % speedBytesPerSecond > 0L) 1L else 0L
+                        } else 0L
+                        onReceiveProgress(entry.name, fileReceived, entry.size, totalReceived, totalBytes, speedBytesPerSecond, etaSeconds)
                     }
                 }
                 val senderDigest = ByteArray(32)
