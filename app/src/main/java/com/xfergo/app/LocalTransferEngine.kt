@@ -219,6 +219,7 @@ object LocalTransferEngine {
             require(qrNonceConsumed.compareAndSet(false, true)) { "Pairing QR has already been used. Refresh the QR code." }
         }
         val chunkedTransfer = protocolHeader.capabilities and TransferProtocol.CHUNKED_TRANSFER_CAPABILITY != 0
+        val resumeHandshakeEnabled = protocolHeader.capabilities and TransferProtocol.RESUME_HANDSHAKE_CAPABILITY != 0
         val negotiatedTransferId = if (chunkedTransfer) input.readUTF().also { id ->
             require(runCatching { java.util.UUID.fromString(id).toString() == id }.getOrDefault(false)) { "Invalid transfer ID" }
         } else null
@@ -269,10 +270,31 @@ object LocalTransferEngine {
         val receiverFingerprint = if (chunkedTransfer) {
             TlsIdentity.fingerprint(TlsIdentity.ensureIdentity(context))
         } else ""
+        val resumeInspection = if (resumeHandshakeEnabled) {
+            val request = ResumeHandshake.readRequest(input)
+            require(request.transferId == negotiatedTransferId) { "Resume transfer ID mismatch" }
+            require(request.receiverFingerprint == receiverFingerprint) { "Resume request targets a different receiver" }
+            require(request.files.size == entries.size) { "Resume file list mismatch" }
+            request.files.forEachIndexed { index, identity ->
+                require(identity.index == index) { "Resume file index mismatch" }
+                require(identity.name == safeReceivedFileName(entries[index].name)) { "Resume file name mismatch" }
+                require(identity.size == entries[index].size) { "Resume file size mismatch" }
+            }
+            ReceiverResumeCoordinator(directory, resumeStore!!, receiverFingerprint).inspect(request).also {
+                ResumeHandshake.writeResponse(output, it.response, request)
+                require(it.response.decision != ResumeHandshake.Decision.REJECT) {
+                    it.response.reason.ifBlank { "Receiver could not resume this transfer" }
+                }
+            }
+        } else null
         var totalReceived = 0L
         val transferStartedAtNanos = System.nanoTime()
+        val resumeFileIndex = resumeInspection?.response?.takeIf { it.decision == ResumeHandshake.Decision.RESUME }?.fileIndex
+        val resumeOffset = resumeInspection?.response?.takeIf { it.decision == ResumeHandshake.Decision.RESUME }?.offset ?: 0L
+        if (resumeFileIndex != null) totalReceived = entries.take(resumeFileIndex).sumOf { it.size } + resumeOffset
         for ((fileIndex, entry) in entries.withIndex()) {
-            var fileReceived = 0L
+            if (resumeFileIndex != null && fileIndex < resumeFileIndex) continue
+            var fileReceived = if (fileIndex == resumeFileIndex) resumeOffset else 0L
             val safeName = safeReceivedFileName(entry.name)
             var target = File(directory, safeName)
             var suffix = 1
@@ -285,10 +307,12 @@ object LocalTransferEngine {
                 suffix++
             }
             val digest = MessageDigest.getInstance("SHA-256")
-            val temporaryFile = File(directory, ".xfergo-" + java.util.UUID.randomUUID().toString() + ".part")
-            require(temporaryFile.createNewFile()) { "Could not create temporary receive file" }
+            val resumedManifest = resumeInspection?.manifest?.takeIf { it.fileIndex == fileIndex }
+            val temporaryFile = resumedManifest?.let { File(directory, it.partialFileName) }
+                ?: File(directory, ".xfergo-" + java.util.UUID.randomUUID().toString() + ".part")
+            if (resumedManifest == null) require(temporaryFile.createNewFile()) { "Could not create temporary receive file" }
             val chunkWriter = if (chunkedTransfer) {
-                val manifest = ResumeManifest(
+                val manifest = resumedManifest ?: ResumeManifest(
                     transferId = negotiatedTransferId!!,
                     fileIndex = fileIndex,
                     fileName = safeName,
@@ -297,13 +321,25 @@ object LocalTransferEngine {
                     receiverFingerprint = receiverFingerprint,
                     partialFileName = temporaryFile.name,
                     updatedAtMillis = System.currentTimeMillis()
-                )
-                resumeStore!!.save(manifest)
-                DurableChunkWriter(temporaryFile, resumeStore, manifest).also { it.recoverAndVerify() }
+                ).also { resumeStore!!.save(it) }
+                DurableChunkWriter(temporaryFile, resumeStore!!, manifest).also { it.recoverAndVerify() }
             } else null
+            if (fileReceived > 0L) {
+                require(chunkWriter != null && resumedManifest != null) { "Resume checkpoint is unavailable" }
+                temporaryFile.inputStream().buffered().use { prefixInput ->
+                    val prefixBuffer = ByteArray(BUFFER_SIZE)
+                    var prefixRemaining = fileReceived
+                    while (prefixRemaining > 0L) {
+                        val read = prefixInput.read(prefixBuffer, 0, minOf(prefixBuffer.size.toLong(), prefixRemaining).toInt())
+                        require(read > 0) { "Could not read committed resume prefix" }
+                        digest.update(prefixBuffer, 0, read)
+                        prefixRemaining -= read
+                    }
+                }
+            }
             try {
                 if (chunkWriter != null) {
-                    var remaining = entry.size
+                    var remaining = entry.size - fileReceived
                     while (remaining > 0L) {
                         val frame = TransferChunkFrame.read(input)
                         require(frame.transferId == negotiatedTransferId) { "Chunk belongs to a different transfer" }
@@ -463,7 +499,7 @@ object LocalTransferEngine {
                     output.writeUTF(pin)
                     TransferProtocol.writeVersionedHeader(
                         output, sources.size,
-                        capabilities = TransferProtocol.CHUNKED_TRANSFER_CAPABILITY,
+                        capabilities = TransferProtocol.CHUNKED_TRANSFER_CAPABILITY or TransferProtocol.RESUME_HANDSHAKE_CAPABILITY,
                         maxFiles = MAX_FILES
                     )
                     output.flush()
@@ -502,15 +538,40 @@ object LocalTransferEngine {
                     }
 
                     val total = sources.fold(0L) { accumulated, source -> Math.addExact(accumulated, source.size) }
-                    var sent = 0L
+                    val resumeRequest = ResumeHandshake.Request(
+                        transferId = transferId,
+                        receiverFingerprint = receiverFingerprint,
+                        files = sources.mapIndexed { index, source ->
+                            ResumeHandshake.FileIdentity(
+                                index, safeReceivedFileName(source.name), source.size,
+                                source.sha256.joinToString("") { byte -> "%02x".format(byte) }
+                            )
+                        }
+                    )
+                    ResumeHandshake.writeRequest(metadataOutput, resumeRequest)
+                    val resumeResponse = ResumeHandshake.readResponse(responseInput, resumeRequest)
+                    require(resumeResponse.decision != ResumeHandshake.Decision.REJECT) {
+                        resumeResponse.reason.ifBlank { "Receiver rejected resume request" }
+                    }
+                    val resumeFileIndex = if (resumeResponse.decision == ResumeHandshake.Decision.RESUME) resumeResponse.fileIndex else 0
+                    val resumeOffset = if (resumeResponse.decision == ResumeHandshake.Decision.RESUME) resumeResponse.offset else 0L
+                    var sent = sources.take(resumeFileIndex).sumOf { it.size } + resumeOffset
                     val transferStartedAtNanos = System.nanoTime()
                     val buffer = ByteArray(if (useChunkedProtocol) TransferChunkFrame.MAX_CHUNK_BYTES else BUFFER_SIZE)
                     for ((fileIndex, source) in sources.withIndex()) {
+                        if (fileIndex < resumeFileIndex) continue
                         task.checkActive()
                         val digest = MessageDigest.getInstance("SHA-256")
-                        var fileOffset = 0L
+                        var fileOffset = if (fileIndex == resumeFileIndex) resumeOffset else 0L
                         FileInputStream(source.file).use { fileIn ->
-                            var remaining = source.size
+                            var prefixRemaining = fileOffset
+                            while (prefixRemaining > 0L) {
+                                val readPrefix = fileIn.read(buffer, 0, minOf(buffer.size.toLong(), prefixRemaining).toInt())
+                                require(readPrefix > 0) { "Staged source ended before resume offset: " + source.name }
+                                digest.update(buffer, 0, readPrefix)
+                                prefixRemaining -= readPrefix
+                            }
+                            var remaining = source.size - fileOffset
                             while (remaining > 0) {
                                 task.checkActive()
                                 task.awaitIfPaused()
