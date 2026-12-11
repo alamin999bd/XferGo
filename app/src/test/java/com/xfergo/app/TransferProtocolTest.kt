@@ -60,7 +60,7 @@ class TransferProtocolTest {
         val stream = input {
             it.writeInt(TransferProtocol.NEGOTIATION_MARKER)
             it.writeShort(TransferProtocol.CURRENT_VERSION)
-            it.writeInt(2)
+            it.writeInt(4)
         }
         org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
             TransferProtocol.readHeader(stream, 100)
@@ -79,6 +79,16 @@ class TransferProtocolTest {
     }
 
     @Test
+    fun acceptsResumeHandshakeCapability() {
+        val capabilities = TransferProtocol.CHUNKED_TRANSFER_CAPABILITY or
+            TransferProtocol.RESUME_HANDSHAKE_CAPABILITY
+        val stream = input {
+            TransferProtocol.writeVersionedHeader(it, 1, capabilities, maxFiles = 100)
+        }
+        assertEquals(capabilities, TransferProtocol.readHeader(stream, 100).capabilities)
+    }
+
+    @Test
     fun rejectsVersionedFileCountOutsideBounds() {
         val stream = input {
             it.writeInt(TransferProtocol.NEGOTIATION_MARKER)
@@ -94,7 +104,7 @@ class TransferProtocolTest {
     @Test
     fun writerRejectsUnsupportedCapabilities() {
         org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
-            TransferProtocol.writeVersionedHeader(DataOutputStream(ByteArrayOutputStream()), 1, 2, 100)
+            TransferProtocol.writeVersionedHeader(DataOutputStream(ByteArrayOutputStream()), 1, 4, 100)
         }
     }
 }
