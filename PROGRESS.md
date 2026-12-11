@@ -40,7 +40,7 @@ Last updated: 2026-12-11
 - [x] Private binary resume manifest store with strict validation, atomic replacement, 20-record cap and seven-day expiry; unit tested.
 - [x] Immutable sender source staging: ContentResolver streams are copied to app-private cache, size/hash checked and fsynced; 2 GiB quota, 16 MiB reserve and cleanup.
 - [x] Isolated receiver 1 MiB chunk checkpoint writer with fsync-before-manifest ordering, strict offsets, tail truncation and committed-prefix SHA-256 recovery; unit tested.
-- [x] Added a bounded chunk-frame wire codec: transfer UUID, file index, byte offset, explicit frame marker and payload length; rejects invalid IDs/indexes/offsets and payloads above 1 MiB before allocating the payload. Six focused unit tests added. This codec is not yet used by LocalTransferEngine and chunk capability is not advertised.
+- [x] Added and integrated negotiated chunk-frame transfer into LocalTransferEngine: new sender advertises the chunk capability; receiver validates transfer UUID, file index, exact sequential byte offset and bounded payload (max 1 MiB) before writing. Sender uses 1 MiB chunks. Old legacy raw transfer remains available through the existing same-pinned-certificate fallback. The isolated codec has six focused tests and protocol tests cover capability acceptance/unknown-bit rejection. Durable fsync checkpoints are not yet connected to this network path.
 
 ## Automated CI verification
 - Builds #168, #169 and #170 completed successfully. All unit tests, Debug APK builds, APK uploads and Source ZIP packaging/uploads passed.
@@ -52,7 +52,7 @@ Last updated: 2026-12-11
 - CI success verifies automated unit tests, compilation and packaging only. It does not prove that two physical devices can connect or transfer files correctly.
 
 ## Remaining work
-- [ ] Integrate chunk capability negotiation and chunk framing into LocalTransferEngine while preserving legacy transfer path.
+- [x] Integrate chunk capability negotiation and chunk framing into LocalTransferEngine while preserving legacy transfer path; latest integration CI is running.
 - [ ] Add transfer ID and immutable staged source identity to wire metadata.
 - [ ] Add reconnect negotiation, same-pinned-certificate verification, PIN validation and receiver approval on every reconnect.
 - [ ] Connect DurableChunkWriter to incoming chunk handling, recover/truncate partial files, validate committed offsets and finalize only after full-file SHA-256.
