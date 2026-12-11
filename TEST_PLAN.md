@@ -38,6 +38,7 @@ Both devices must be on the same Wi-Fi network or one phone's hotspot.
 - [ ] Retry restarts the selected files from the beginning.
 - [ ] Corrupted or interrupted partial files are not retained; verify hidden temporary `.part` files are deleted after a broken connection.
 - [ ] A received file becomes visible under its final name only after the complete SHA-256 check succeeds.
+- [ ] On receiver startup, abandoned hidden `.part` files older than 24 hours are removed while recent temporary files are left untouched.
 - [ ] Five incorrect PIN attempts trigger the 60-second lockout.
 - [ ] A second sender can connect after the first session finishes.
 - [ ] Nearby discovery works across the chosen router/hotspot.
