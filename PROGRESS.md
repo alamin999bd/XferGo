@@ -30,6 +30,7 @@ Last updated: 2026-12-11
 - [ ] Add encrypted transport before production use.
 - [ ] Add QR pairing (not implemented yet).
 - [x] Add same-network nearby device discovery using Android NSD/mDNS; manual IP entry remains available as fallback.
+- [x] Improve NSD resolution so multiple nearby devices can be resolved concurrently rather than silently ignoring all but one while a lookup is pending.
 - [ ] Online transfer.
 - [ ] Device-to-device testing on Samsung Galaxy M12 / Android 13.
 - [ ] Release APK and source ZIP.
@@ -61,4 +62,5 @@ Last updated: 2026-12-11
 
 
 ## Latest implementation update
+- Reviewed the Send/Receive integration and NSD discovery implementation. Confirmed the main-thread handler exists and the receiver advertises the same port used by the TCP listener. Improved discovery to resolve multiple services concurrently and clear pending lookups when services disappear or discovery stops. Build verification for this correction is pending.
 - Added `NsdPeerDiscovery.kt` and wired receiver advertising plus sender-side nearby-device search/selection. This is code-level implementation only; discovery across real phones/hotspots still needs device testing. The transfer protocol remains unencrypted, so this is not yet a production-ready release.
