@@ -630,6 +630,159 @@ object LocalTransferEngine {
         return task
     }
 
+    /**
+     * Reconnects using a persisted sender session. The receiver still requires TLS pinning,
+     * the six-digit PIN and a fresh approval before returning a durable byte offset.
+     */
+    fun resumeTransfer(
+        context: Context,
+        transferId: String,
+        pin: String,
+        onProgress: (Long, Long, Long, Long) -> Unit,
+        onComplete: () -> Unit,
+        onError: (String) -> Unit
+    ): TransferTask {
+        val task = TransferTask()
+        Thread {
+            val stager = SourceStager(context.noBackupFilesDir)
+            val store = SenderResumeStore(File(context.noBackupFilesDir, "xfergo-sender-resume"))
+            val staged = mutableListOf<SourceStager.StagedSource>()
+            var preserve = false
+            try {
+                task.checkActive()
+                require(pin.length == 6 && pin.all { it.isDigit() }) { "PIN must be 6 digits" }
+                val session = store.load(transferId) ?: error("Saved transfer session was not found or has expired")
+                val stagingDirectory = File(context.noBackupFilesDir, "xfergo-staging")
+                require(store.verifyStagedSources(stagingDirectory, session)) {
+                    "Saved source files are missing or changed. This transfer cannot be resumed safely."
+                }
+                val sources = session.sources.map { source ->
+                    val file = File(stagingDirectory, source.stagedFileName)
+                    val digest = ByteArray(32) { index ->
+                        source.sha256Hex.substring(index * 2, index * 2 + 2).toInt(16).toByte()
+                    }
+                    SourceStager.StagedSource(source.name, source.size, file, digest).also { staged += it }
+                }
+                val rawSocket = Socket()
+                task.attach(rawSocket)
+                rawSocket.connect(InetSocketAddress(session.host, session.port), 10_000)
+                val tls = TlsIdentity.pinnedClientContext(session.receiverFingerprint)
+                    .socketFactory.createSocket(rawSocket, session.host, session.port, true) as SSLSocket
+                task.attach(tls)
+                tls.soTimeout = 60_000
+                tls.startHandshake()
+                task.checkActive()
+                tls.use { active ->
+                    val output = DataOutputStream(BufferedOutputStream(active.getOutputStream()))
+                    val input = DataInputStream(BufferedInputStream(active.getInputStream()))
+                    output.writeInt(MAGIC)
+                    output.writeUTF("")
+                    output.writeUTF(pin)
+                    TransferProtocol.writeVersionedHeader(
+                        output,
+                        sources.size,
+                        capabilities = TransferProtocol.CHUNKED_TRANSFER_CAPABILITY or
+                            TransferProtocol.RESUME_HANDSHAKE_CAPABILITY,
+                        maxFiles = MAX_FILES
+                    )
+                    output.flush()
+                    require(input.readUnsignedByte() == TransferProtocol.VERSIONED_HEADER_ACK) {
+                        "Receiver does not support secure resume. Update XferGo on both devices."
+                    }
+                    output.writeUTF(session.transferId)
+                    sources.forEach { source ->
+                        output.writeUTF(source.name)
+                        output.writeLong(source.size)
+                    }
+                    output.flush()
+                    require(input.readBoolean()) {
+                        runCatching { input.readUTF() }.getOrDefault("Receiver declined the transfer")
+                    }
+                    val request = ResumeHandshake.Request(
+                        transferId = session.transferId,
+                        receiverFingerprint = session.receiverFingerprint,
+                        files = sources.mapIndexed { index, source ->
+                            ResumeHandshake.FileIdentity(
+                                index,
+                                safeReceivedFileName(source.name),
+                                source.size,
+                                source.sha256.joinToString("") { byte -> "%02x".format(byte) }
+                            )
+                        }
+                    )
+                    ResumeHandshake.writeRequest(output, request)
+                    val response = ResumeHandshake.readResponse(input, request)
+                    require(response.decision != ResumeHandshake.Decision.REJECT) {
+                        response.reason.ifBlank { "Receiver rejected this resume request" }
+                    }
+                    val resumeIndex = if (response.decision == ResumeHandshake.Decision.RESUME) response.fileIndex else 0
+                    val resumeOffset = if (response.decision == ResumeHandshake.Decision.RESUME) response.offset else 0L
+                    val total = sources.fold(0L) { sum, source -> Math.addExact(sum, source.size) }
+                    var sent = sources.take(resumeIndex).sumOf { it.size } + resumeOffset
+                    val started = System.nanoTime()
+                    val buffer = ByteArray(TransferChunkFrame.MAX_CHUNK_BYTES)
+                    onProgress(sent, total, 0L, 0L)
+                    for ((index, source) in sources.withIndex()) {
+                        if (index < resumeIndex) continue
+                        task.checkActive()
+                        task.awaitIfPaused()
+                        val digest = MessageDigest.getInstance("SHA-256")
+                        var offset = if (index == resumeIndex) resumeOffset else 0L
+                        FileInputStream(source.file).use { fileIn ->
+                            var prefixRemaining = offset
+                            while (prefixRemaining > 0L) {
+                                val read = fileIn.read(buffer, 0, minOf(buffer.size.toLong(), prefixRemaining).toInt())
+                                require(read > 0) { "Staged source ended before the saved resume offset" }
+                                digest.update(buffer, 0, read)
+                                prefixRemaining -= read
+                            }
+                            var remaining = source.size - offset
+                            while (remaining > 0L) {
+                                task.checkActive()
+                                task.awaitIfPaused()
+                                val read = fileIn.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
+                                require(read > 0) { "Could not read staged source: " + source.name }
+                                TransferChunkFrame.write(
+                                    output,
+                                    TransferChunkFrame.Frame(session.transferId, index, offset, buffer.copyOf(read))
+                                )
+                                digest.update(buffer, 0, read)
+                                offset += read
+                                remaining -= read
+                                sent += read
+                                val elapsed = (System.nanoTime() - started).coerceAtLeast(1L)
+                                val speed = ((sent.toDouble() * 1_000_000_000.0) / elapsed.toDouble()).toLong().coerceAtLeast(0L)
+                                val left = (total - sent).coerceAtLeast(0L)
+                                val eta = if (speed > 0L) left / speed + if (left % speed > 0L) 1L else 0L else 0L
+                                onProgress(sent, total, speed, eta)
+                            }
+                        }
+                        val actualDigest = digest.digest()
+                        require(MessageDigest.isEqual(actualDigest, source.sha256)) {
+                            "Saved source integrity check failed: " + source.name
+                        }
+                        output.write(actualDigest)
+                        output.flush()
+                    }
+                }
+                task.checkActive()
+                store.delete(session.transferId)
+                preserve = false
+                onComplete()
+            } catch (error: Exception) {
+                val interruptedByTransport = error is java.io.IOException && error !is javax.net.ssl.SSLException
+                preserve = interruptedByTransport
+                task.cancel()
+                onError(if (error is InterruptedException || taskCancelledMessage(error)) {
+                    "Transfer cancelled"
+                } else error.message ?: "Resume failed")
+            } finally {
+                if (!preserve) staged.forEach { stager.delete(it) }
+            }
+        }.apply { name = "XferGo-Resume-Sender"; isDaemon = true }.start()
+        return task
+    }
+
     private fun cleanupAbandonedReceiveFiles(context: Context) {
         // A process kill can leave an incomplete hidden .part file behind.
         // Only remove old files at receiver startup; recent files may belong to a
