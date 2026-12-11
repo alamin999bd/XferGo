@@ -33,6 +33,7 @@ Last updated: 2026-12-11
 - [x] Received Files manager: browse, open, share, export through Android document picker and delete; shows total received-file size and device available space. Build #102 succeeded.
 - [x] CI packages Debug APK and Source ZIP artifacts.
 - [x] Stable Release signing configuration and manual signed-release workflow prepared; requires four repository Actions secrets.
+- [x] Receive-side filename sanitization now preserves Unicode letters/marks (including Bangla), normalizes names to NFC, and still blocks path separators/control characters and leading-dot traversal names.
 
 ## Automated CI verification
 - Builds #81 and #82 succeeded after receiver-side cancellation fixes.
@@ -48,6 +49,7 @@ Last updated: 2026-12-11
 ## Remaining work
 - [x] Sequential group sending to up to 10 receivers.
 - [ ] Simultaneous multi-device receiving/sending remains unimplemented.
+- [x] Preserve Unicode filenames safely on receive (code change committed; awaiting CI verification and later device validation).
 - [x] Light theme and persistent dark/light theme switch.
 - [ ] Online/remote transfer; architecture and provider requirements are documented in REMOTE_TRANSFER_PLAN.md. No provider or credentials are configured.
 - [ ] Byte-offset resume after a broken connection. Current pause/resume works only while the same connection remains alive; Retry starts from the beginning.
@@ -68,7 +70,7 @@ No keystore, private key or password is committed to the repository. Do not repl
 - Receiver must keep the Receive screen open and approve each incoming transfer.
 - Only one sender is handled at a time.
 - Received files are stored in app-specific external storage; use Export to copy to a public folder.
-- Receive-side filename sanitization currently replaces non-ASCII characters with underscores.
+- Receive-side filename sanitization now preserves Unicode letters and combining marks, including Bangla; unusual punctuation is replaced with underscores.
 - Some content providers do not report file sizes; those files are rejected.
 - The QR code contains connection credentials and must be shared only with a trusted nearby device.
 
