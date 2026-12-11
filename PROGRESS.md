@@ -4,35 +4,41 @@ Last updated: 2026-12-11
 
 ## Decisions
 - App name: XferGo.
-- Platform: Android; target testing device: Samsung Galaxy M12, Android 13, 6 GB RAM.
-- Core model: offline-first. Local transfer must work without internet, API keys, or cloud services.
-- Online transfer: optional; remote transfers may require internet and a signaling/relay service.
-- User experience: premium, simple interface; send/receive; file categories; QR/device connection; transfer progress/history.
-- Security: explicit receiver approval, authenticated connection setup, encrypted transport where supported, and integrity verification.
-- No mandatory account, subscription, or advertising planned.
+- Platform: Android; target test device: Samsung Galaxy M12, Android 13, 6 GB RAM.
+- Offline-first: local transfer must not require internet, API keys, accounts, or cloud services.
+- Online remote transfer is optional and may require signaling/relay infrastructure.
+- Planned UX: Send/Receive, all common file types, QR/device pairing, progress, history, and clear receiver approval.
+- Security: authenticated pairing, explicit approval, integrity checks, and encrypted transport before production release.
+- No mandatory subscription or advertising planned.
 
 ## Delivery phases
 1. Foundation and UI.
 2. Transfer features.
-3. Bug fixing, device testing, and release APK + source archive.
+3. Bug fixing, device testing, release APK, and source archive.
 
 ## Current state
-- [x] GitHub repository created and inspected.
-- [x] Initial Android project structure committed.
-- [x] Build workflow verified on GitHub Actions (Debug build succeeded after JVM target fix).
-- [ ] Premium dashboard refinement.
-- [ ] Offline discovery and transfer implementation.\n- [x] Send screen file picker foundation (multi-select, display name and size).\n- [x] Receive screen starter interface.
-- [ ] Online transfer implementation.
-- [ ] Device-to-device testing.
-- [ ] Release APK.
+- [x] Android project and GitHub Actions Debug build workflow.
+- [x] JVM target mismatch fixed; initial Debug build succeeded.
+- [x] Send screen multi-file picker.
+- [x] Receive screen starter interface.
+- [x] Initial TCP LAN transfer protocol added (port 43821, six-digit shared PIN, receiver approval callback, streamed file bytes).
+- [ ] Wire the transfer engine into Send/Receive screens.
+- [ ] Add local IP display and pairing instructions.
+- [ ] Add transfer progress, cancellation, history, and integrity verification.
+- [ ] Add encrypted transport and QR/device discovery.
+- [ ] Online transfer.
+- [ ] Device-to-device testing on Samsung Galaxy M12 / Android 13.
+- [ ] Release APK and source ZIP.
 
-## Important implementation notes
-- Do not promise a fixed transfer speed; it depends on hardware, Wi-Fi conditions, and Android restrictions.
-- Wi-Fi Direct / local hotspot support varies by device and Android version. Provide clear connection guidance and fallbacks.
-- Large-file transfer must stream data rather than load whole files into memory.
-- Resume requires persisted transfer metadata and verified chunk boundaries.
-- Online peer-to-peer transfer may fall back to a relay; relay bandwidth/storage can create operating costs.
-- Never put private API keys or signing credentials in source code. Use GitHub Actions secrets for signing.
+## Transfer engine notes
+- Current engine is a first protocol layer only; UI is not connected to it yet.
+- Both phones must be on the same Wi-Fi or hotspot network for this first LAN stage.
+- The initial TCP transport is not encrypted. Do not use it for sensitive files on untrusted networks; encryption is required before production use.
+- Files are streamed in 64 KiB blocks and stored in the app's private external-files Received folder.
+- This first stage accepts one connection per receiver session. Discovery, QR pairing, retry/resume, and multi-device support are not implemented.
+- Do not promise fixed transfer speeds; performance depends on devices and network conditions.
+- Never put private API keys or signing credentials in source code.
 
-## Latest change
-- Added initial Kotlin + Jetpack Compose Android foundation and a CI debug-build workflow.\n- Fixed Java/Kotlin JVM target mismatch; GitHub Actions Debug build passed.\n- Added Android Storage Access Framework multi-file selection in Send screen and a Receive screen starter. Actual device pairing and transfer are not implemented yet.
+## Latest verified status
+- Latest verified UI build: commit 55f0428418eb9ce992f23723518e77ad59344cc6 (GitHub Actions Debug build succeeded).
+- New transfer engine commit: ee9de8d1e671b66ba3a66f484848a637b0a5de1b (build verification pending).
