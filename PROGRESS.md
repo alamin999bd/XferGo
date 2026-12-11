@@ -35,7 +35,8 @@ Last updated: 2026-12-11
 - Build #57 succeeded after QR nonce binding and single-use enforcement.
 - Build #58 succeeded for receiver-side PIN rate limiting (commit `7e468536`): five incorrect PIN attempts trigger a 60-second lockout; successful PIN verification resets the failure counter.
 - Transfer speed and estimated-time display implemented in commits `ace974db` (engine callback), `ee2b5d92` (UI), and `1dcbb8ea` (overflow-safe speed/ETA calculation). Build #64 succeeded.
-- Receiver error handling updated in commits `4bb8d6e` (separate listener accept failures from per-connection failures) and `61e1c38` (UI only shows stopped state for listener failure); CI build pending.
+- Receiver error handling updated in commits `4bb8d6e` (separate listener accept failures from per-connection failures) and `61e1c38` (UI only shows stopped state for listener failure); Build #67 succeeded.
+- Received Files Manager added: lists files in XferGo Received storage, opens/shares via a restricted AndroidX FileProvider, exports through the Android document picker, and deletes with confirmation. Added FileProvider path restricted to `Received/`; CI verification pending.
 - CI success confirms compilation/package build only; it does not prove two-device runtime interoperability.
 
 ## Not implemented / remaining
@@ -45,7 +46,7 @@ Last updated: 2026-12-11
 - [ ] Pause/resume and retry of interrupted transfers.
 - [x] Transfer speed display: sender reports average throughput from bytes sent and elapsed transfer time, plus estimated time remaining; shown alongside the progress bar. Build #64 succeeded; actual-device speed/ETA accuracy still requires testing.
 - [ ] Simultaneous multi-device/group sending.
-- [ ] In-app Received file browser, open/share/export to public Downloads.
+- [x] In-app Received file browser, open/share/export to a user-selected public location through Android Create Document, and delete. Added a restricted FileProvider for open/share; CI build pending.
 - [ ] Online/remote transfer.
 - [x] Receiver-side PIN rate limiting: five incorrect attempts trigger a 60-second lockout; successful PIN verification resets the failure counter. Build #58 succeeded; runtime behavior still requires two-device verification.
 - [ ] Signed Release APK workflow and XferGo-specific signing configuration.
@@ -57,7 +58,7 @@ Last updated: 2026-12-11
 - Receiver must keep the Receive screen open and approve incoming files.
 - Nearby discovery can vary by router/hotspot; manual IP entry remains a fallback.
 - Current receiver handles one sender at a time, sequentially.
-- Received files are currently saved in the app's external-files Received folder.
+- Received files are saved in the app's external-files Received folder. The new Received Files screen can browse/open/share/delete them and export a copy to a location chosen in the Android document picker.
 - Files whose size cannot be read from the content provider are rejected.
 - Receiver filename sanitization currently replaces non-ASCII characters with underscores.
 - Do not claim production readiness or successful real-device transfer until the two-device tests pass.
