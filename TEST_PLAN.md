@@ -11,7 +11,7 @@ This checklist separates automated build checks from tests that require real And
 A successful CI run is not evidence that two devices can transfer files successfully.
 
 - [x] Build #138: initial resume manifest unit tests pass (save/load, invalid offset, unsafe filename, expiry and deletion).
-- [ ] New adversarial manifest tests pass: canonical UUID, partial filename validation, truncated metadata cleanup and record cap.
+- [x] Build #143: adversarial manifest tests pass (canonical UUID, malformed partial filename UUID, truncated metadata cleanup and record cap).
 - [ ] Resume manifest writes remain atomic under interrupted-write testing; malformed/truncated manifests are rejected and discarded.
 
 ## B. Single-device checks (Samsung Galaxy M12, Android 13)
