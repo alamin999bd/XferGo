@@ -270,8 +270,8 @@ object LocalTransferEngine {
         val receiverFingerprint = if (chunkedTransfer) {
             TlsIdentity.fingerprint(TlsIdentity.ensureIdentity(context))
         } else ""
-        val resumeInspection = if (resumeHandshakeEnabled) {
-            val request = ResumeHandshake.readRequest(input)
+        val resumeRequest = if (resumeHandshakeEnabled) ResumeHandshake.readRequest(input) else null
+        val resumeInspection = resumeRequest?.let { request ->
             require(request.transferId == negotiatedTransferId) { "Resume transfer ID mismatch" }
             require(request.receiverFingerprint == receiverFingerprint) { "Resume request targets a different receiver" }
             require(request.files.size == entries.size) { "Resume file list mismatch" }
@@ -286,7 +286,7 @@ object LocalTransferEngine {
                     it.response.reason.ifBlank { "Receiver could not resume this transfer" }
                 }
             }
-        } else null
+        }
         var totalReceived = 0L
         val transferStartedAtNanos = System.nanoTime()
         val resumeFileIndex = resumeInspection?.response?.takeIf { it.decision == ResumeHandshake.Decision.RESUME }?.fileIndex
@@ -320,7 +320,8 @@ object LocalTransferEngine {
                     committedOffset = 0L,
                     receiverFingerprint = receiverFingerprint,
                     partialFileName = temporaryFile.name,
-                    updatedAtMillis = System.currentTimeMillis()
+                    updatedAtMillis = System.currentTimeMillis(),
+                    sourceSha256Hex = resumeRequest?.files?.get(fileIndex)?.sha256Hex ?: "0".repeat(64)
                 ).also { resumeStore!!.save(it) }
                 DurableChunkWriter(temporaryFile, resumeStore!!, manifest).also { it.recoverAndVerify() }
             } else null
