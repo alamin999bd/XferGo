@@ -53,7 +53,7 @@ Last updated: 2026-12-11
 
 ## Remaining work
 - [x] Integrate chunk capability negotiation and chunk framing into LocalTransferEngine while preserving legacy transfer path; latest integration CI is running.
-- [x] Persist sender transfer ID, pinned receiver fingerprint, host/port, staged filenames, source sizes and SHA-256 digests in an atomic private sender session store. Staged source copies now live in no-backup app storage and are retained for up to seven days after transport I/O failures. Seven sender-store tests added. [ ] Load these sessions into a Resume UI and use them in reconnect negotiation.
+- [x] Persist sender transfer ID, pinned receiver fingerprint, host/port, staged filenames, source sizes and SHA-256 digests in an atomic private sender session store. Staged source copies now live in no-backup app storage and are retained for up to seven days after transport I/O failures. Nine sender-store tests added, including full staged-file size/SHA-256 verification before reconnect. TLS authentication failures do not retain a pending session. [ ] Load these sessions into a Resume UI and use them in reconnect negotiation.
 - [ ] Add reconnect negotiation that loads the sender session, validates staged file size/hash and same pinned receiver certificate, then repeats PIN validation and receiver approval.
 - [x] Connect DurableChunkWriter to incoming chunk handling with per-chunk fsync and manifest checkpointing; validate offsets and finalize only after full-file SHA-256. [ ] Reconnect must load and verify the saved checkpoint before continuing.
 - [ ] Add UI/history states and Resume/Cancel/Retry controls.
