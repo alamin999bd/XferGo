@@ -438,7 +438,8 @@ object LocalTransferEngine {
                         metadataOutput.write(digest.digest())
                     }
                     metadataOutput.flush()
-                }                task.checkActive()
+                }
+                task.checkActive()
                 onComplete()
             } catch (e: Exception) {
                 // Close whichever raw/TLS socket is still attached, including failures during TLS wrapping.
