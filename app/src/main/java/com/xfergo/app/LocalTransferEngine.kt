@@ -12,6 +12,7 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
+import java.security.MessageDigest
 
 /**
  * First LAN-transfer protocol layer. Both phones must share a Wi-Fi/hotspot network.
@@ -94,16 +95,28 @@ object LocalTransferEngine {
                 target = File(directory, renamed)
                 suffix++
             }
-            target.outputStream().buffered(BUFFER_SIZE).use { fileOut ->
-                var remaining = entry.size
-                while (remaining > 0) {
-                    val read = input.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
-                    require(read > 0) { "Connection ended before file completed" }
-                    fileOut.write(buffer, 0, read)
-                    remaining -= read
+            val digest = MessageDigest.getInstance("SHA-256")
+            try {
+                target.outputStream().buffered(BUFFER_SIZE).use { fileOut ->
+                    var remaining = entry.size
+                    while (remaining > 0) {
+                        val read = input.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
+                        require(read > 0) { "Connection ended before file completed" }
+                        fileOut.write(buffer, 0, read)
+                        digest.update(buffer, 0, read)
+                        remaining -= read
+                    }
                 }
+                val senderDigest = ByteArray(32)
+                input.readFully(senderDigest)
+                require(MessageDigest.isEqual(digest.digest(), senderDigest)) {
+                    "Integrity check failed for ${entry.name}"
+                }
+                saved += target
+            } catch (e: Exception) {
+                target.delete()
+                throw e
             }
-            saved += target
         }
         onComplete(saved)
     }
@@ -155,17 +168,20 @@ object LocalTransferEngine {
                     for (source in sources) {
                         val stream = resolver.openInputStream(source.uri)
                             ?: error("Cannot open " + source.name)
+                        val digest = MessageDigest.getInstance("SHA-256")
                         stream.use { fileIn ->
                             var remaining = source.size
                             while (remaining > 0) {
                                 val read = fileIn.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
                                 require(read > 0) { "Could not read " + source.name }
                                 output.write(buffer, 0, read)
+                                digest.update(buffer, 0, read)
                                 remaining -= read
                                 sent += read
                                 onProgress(sent, total)
                             }
                         }
+                        output.write(digest.digest())
                     }
                     output.flush()
                 }
