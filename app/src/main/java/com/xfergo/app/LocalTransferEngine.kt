@@ -206,11 +206,13 @@ object LocalTransferEngine {
             require(System.currentTimeMillis() / 1000L <= expectedQrExpiryEpochSeconds) { "Pairing QR has expired. Scan the latest QR code." }
         }
         pinAttemptLimiter.verify(input.readUTF(), expectedPin)
+        // Parse and validate the complete version/count header before consuming a QR nonce.
+        // This keeps a malformed or unsupported protocol probe from burning a valid QR session.
+        val protocolHeader = TransferProtocol.readHeader(input, MAX_FILES)
         if (usesQrPairing) {
             require(qrNonceConsumed.compareAndSet(false, true)) { "Pairing QR has already been used. Refresh the QR code." }
         }
-        val count = input.readInt()
-        require(count in 1..MAX_FILES) { "Invalid file count" }
+        val count = protocolHeader.fileCount
         val entries = ArrayList<IncomingFile>(count)
         repeat(count) {
             val name = input.readUTF().take(240)
