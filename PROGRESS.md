@@ -48,6 +48,8 @@ Last updated: 2026-12-11
 - Earlier CI successes include Builds #34, #35, #36, #37, #40 retry, #52, #57, #58, #64, #67 and #72.
 - CI success verifies compilation and packaging only. It does not prove that two physical devices can connect or transfer files correctly.
 
+- [x] Prepared a backward-compatible, security-focused durable-resume protocol design in DURABLE_RESUME_PLAN.md; implementation remains pending.
+
 ## Remaining work
 - [x] Sequential group sending to up to 10 receivers.
 - [ ] Simultaneous multi-device receiving/sending remains unimplemented.
