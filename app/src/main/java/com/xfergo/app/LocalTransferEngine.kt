@@ -227,7 +227,7 @@ object LocalTransferEngine {
         if (rejectionReason != null) output.writeUTF(rejectionReason)
         output.flush()
         if (rejectionReason != null) {
-            if (accepted) throw IllegalStateException(rejectionReason)
+            if (receiverApprovalAccepted) throw IllegalStateException(rejectionReason)
             return
         }
         // Keep the approved transfer socket open while the sender pauses/resumes.
