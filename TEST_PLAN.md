@@ -10,6 +10,9 @@ This checklist separates automated build checks from tests that require real And
 
 A successful CI run is not evidence that two devices can transfer files successfully.
 
+- [ ] Resume manifest unit tests pass (save/load, invalid offset, unsafe filename, expiry and deletion).
+- [ ] Resume manifest writes remain atomic under interrupted-write testing; malformed/truncated manifests are rejected and discarded.
+
 ## B. Single-device checks (Samsung Galaxy M12, Android 13)
 
 - [ ] Install APK and launch without a crash.
