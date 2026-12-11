@@ -26,6 +26,58 @@ class ResumeManifestStoreTest {
         assertEquals(expected, store.load(expected.transferId))
     }
 
+    @Test fun failedAtomicReplacementPreservesPreviousCommittedManifest() {
+        val directory = temporaryFolder.newFolder()
+        val initial = manifest(offset = 1024L)
+        val store = ResumeManifestStore(directory)
+        store.save(initial)
+
+        val failingStore = ResumeManifestStore(
+            directory,
+            atomicReplace = { _, _ ->
+                throw java.io.IOException("Injected atomic replacement failure")
+            }
+        )
+        val next = initial.copy(
+            committedOffset = 2048L,
+            updatedAtMillis = System.currentTimeMillis() + 1L
+        )
+
+        try {
+            failingStore.save(next)
+            fail("Injected replacement failure was not propagated")
+        } catch (error: java.io.IOException) {
+            assertEquals("Injected atomic replacement failure", error.message)
+        }
+
+        assertEquals("Previous committed checkpoint must remain readable", initial,
+            ResumeManifestStore(directory).load(initial.transferId))
+        assertTrue("Failed temporary manifest must be cleaned",
+            directory.listFiles().orEmpty().none { it.name.endsWith(".tmp") })
+    }
+
+    @Test fun failedInitialAtomicCommitLeavesNoReadableManifestOrTempFile() {
+        val directory = temporaryFolder.newFolder()
+        val value = manifest()
+        val failingStore = ResumeManifestStore(
+            directory,
+            atomicReplace = { _, _ ->
+                throw java.io.IOException("Injected first-commit failure")
+            }
+        )
+
+        try {
+            failingStore.save(value)
+            fail("Injected first-commit failure was not propagated")
+        } catch (error: java.io.IOException) {
+            assertEquals("Injected first-commit failure", error.message)
+        }
+
+        assertNull(ResumeManifestStore(directory).load(value.transferId))
+        assertTrue("Failed temporary manifest must be cleaned",
+            directory.listFiles().orEmpty().none { it.name.endsWith(".tmp") })
+    }
+
     @Test fun rejectsOffsetBeyondFileSize() {
         val store = ResumeManifestStore(temporaryFolder.newFolder())
         try { store.save(manifest(size = 10L, offset = 11L)); fail("Invalid offset accepted") }
