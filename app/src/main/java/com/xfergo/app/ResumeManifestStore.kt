@@ -124,7 +124,7 @@ class ResumeManifestStore(
             m.receiverFingerprint.all { it.isDigit() || it in 'a'..'f' || it in 'A'..'F' || it == ':' }) {
             "Invalid receiver fingerprint"
         }
-        require(m.partialFileName.matches(Regex("""\.xfergo-[0-9a-fA-F-]{36}\.part"""))) {
+        require(m.partialFileName.matches(Regex("""\.xfergo-[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.part""", RegexOption.IGNORE_CASE))) {
             "Invalid partial file name"
         }
         require(m.updatedAtMillis > 0L) { "Invalid manifest timestamp" }
