@@ -1,0 +1,4 @@
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/xfergo_icon_background" />
+    <foreground android:drawable="@drawable/ic_xfergo_foreground" />
+</adaptive-icon>
