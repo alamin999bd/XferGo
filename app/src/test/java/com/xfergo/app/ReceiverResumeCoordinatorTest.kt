@@ -187,6 +187,83 @@ class ReceiverResumeCoordinatorTest {
         )
     }
 
+    @Test fun recoversCrashAfterFinalRenameBeforeCompletedCheckpoint() {
+        val root = temporaryFolder.newFolder()
+        val received = File(root, "Received").apply { mkdirs() }
+        val metadata = File(root, "resume").apply { mkdirs() }
+        val bytes = byteArrayOf(4, 8, 15, 16, 23, 42)
+        val digest = digestHex(bytes)
+        val finalFile = File(received, "crash-window.bin").apply { writeBytes(bytes) }
+        val id = UUID.randomUUID().toString()
+        val partialName = ".xfergo-$id.part"
+        val manifest = ResumeManifest(
+            id, 0, "crash-window.bin", bytes.size.toLong(), bytes.size.toLong(),
+            fingerprint, partialName, System.currentTimeMillis(), digest
+        )
+        val store = ResumeManifestStore(metadata).apply { save(manifest) }
+        val request = ResumeHandshake.Request(
+            id, fingerprint,
+            listOf(ResumeHandshake.FileIdentity(0, "crash-window.bin", bytes.size.toLong(), digest))
+        )
+
+        val result = ReceiverResumeCoordinator(received, store, fingerprint).inspect(request)
+
+        assertEquals(ResumeHandshake.Decision.COMPLETE, result.response.decision)
+        val recovered = store.load(id)!!
+        assertTrue(recovered.completed)
+        assertEquals(finalFile.name, recovered.completedFileName)
+        assertEquals(bytes.size.toLong(), recovered.committedOffset)
+    }
+
+    @Test fun recoversCrashWindowUsingCollisionSafeFinalName() {
+        val root = temporaryFolder.newFolder()
+        val received = File(root, "Received").apply { mkdirs() }
+        val metadata = File(root, "resume").apply { mkdirs() }
+        val bytes = byteArrayOf(2, 7, 1, 8)
+        val digest = digestHex(bytes)
+        File(received, "duplicate.pdf").writeBytes(byteArrayOf(9, 9, 9, 9))
+        val finalFile = File(received, "duplicate (1).pdf").apply { writeBytes(bytes) }
+        val id = UUID.randomUUID().toString()
+        val manifest = ResumeManifest(
+            id, 0, "duplicate.pdf", bytes.size.toLong(), bytes.size.toLong(),
+            fingerprint, ".xfergo-$id.part", System.currentTimeMillis(), digest
+        )
+        val store = ResumeManifestStore(metadata).apply { save(manifest) }
+        val request = ResumeHandshake.Request(
+            id, fingerprint,
+            listOf(ResumeHandshake.FileIdentity(0, "duplicate.pdf", bytes.size.toLong(), digest))
+        )
+
+        val result = ReceiverResumeCoordinator(received, store, fingerprint).inspect(request)
+
+        assertEquals(ResumeHandshake.Decision.COMPLETE, result.response.decision)
+        assertEquals(finalFile.name, store.load(id)!!.completedFileName)
+    }
+
+    @Test fun doesNotPromoteSameNameFileWhenCommittedOffsetIsIncomplete() {
+        val root = temporaryFolder.newFolder()
+        val received = File(root, "Received").apply { mkdirs() }
+        val metadata = File(root, "resume").apply { mkdirs() }
+        val bytes = byteArrayOf(1, 2, 3, 4)
+        val digest = digestHex(bytes)
+        File(received, "partial.bin").writeBytes(bytes)
+        val id = UUID.randomUUID().toString()
+        val manifest = ResumeManifest(
+            id, 0, "partial.bin", 10L, 3L, fingerprint,
+            ".xfergo-$id.part", System.currentTimeMillis(), digest
+        )
+        val store = ResumeManifestStore(metadata).apply { save(manifest) }
+        val request = ResumeHandshake.Request(
+            id, fingerprint,
+            listOf(ResumeHandshake.FileIdentity(0, "partial.bin", 10L, digest))
+        )
+
+        val result = ReceiverResumeCoordinator(received, store, fingerprint).inspect(request)
+
+        assertEquals(ResumeHandshake.Decision.REJECT, result.response.decision)
+        assertFalse(store.load(id)!!.completed)
+    }
+
     @Test fun rejectsMissingOrShortPartialFile() {
         val f = fixture()
         f.partial.writeBytes(byteArrayOf(1))
