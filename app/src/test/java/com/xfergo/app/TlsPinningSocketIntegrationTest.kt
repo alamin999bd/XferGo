@@ -552,4 +552,12 @@ class TlsPinningSocketIntegrationTest {
         assertEquals(null, serverFailure.get())
         listener.close()
     }
+
+    @Test
+    fun tlsIdentityValidityCheckRejectsNotYetValidAndExpiredCertificates() {
+        val certificate = createIdentity().certificate
+        assertTrue(TlsIdentity.isCertificateValidAt(certificate, certificate.notBefore.time))
+        assertFalse(TlsIdentity.isCertificateValidAt(certificate, certificate.notBefore.time - 1L))
+        assertFalse(TlsIdentity.isCertificateValidAt(certificate, certificate.notAfter.time))
+    }
 }
