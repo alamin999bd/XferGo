@@ -24,7 +24,8 @@ Last updated: 2026-12-11
 - [x] Send UI connected to the LAN sender: receiver IP + six-digit PIN fields, send action, byte progress, completion/error status.
 - [x] Receive UI connected to the LAN receiver: generated six-digit PIN, local IPv4 display, port display, incoming-file approval dialog, received-file result.
 - [ ] Verify UI-connected transfer with a real second Android device.
-- [ ] Add robust retry/multiple sender sessions, cancellation, history, and integrity verification.
+- [ ] Add robust retry/multiple sender sessions, cancellation, and transfer history.
+- [x] Add per-file SHA-256 integrity verification; receiver deletes a file whose checksum does not match.
 - [ ] Add encrypted transport before production use.
 - [ ] Add QR pairing and nearby device discovery.
 - [ ] Online transfer.
@@ -41,10 +42,11 @@ Last updated: 2026-12-11
 - The receiver accepts one connection per session. Discovery, QR pairing, retry/resume, and multi-device support are not implemented.
 - IP discovery may not work on every hotspot/router configuration; manual IP entry is supported on the sender.
 - File sizes unavailable from a content provider are currently rejected by the sender.
-- No checksum verification is implemented yet.
+- Each transferred file now carries a SHA-256 digest; the receiver verifies it before marking the file as received and deletes a mismatched partial/corrupt file.
 - Do not promise fixed transfer speeds; performance depends on devices and network conditions.
 - Never put private API keys or signing credentials in source code.
 
 ## Latest verified status
+- SHA-256 integrity implementation commit: a0ab162b048d446d3cc6757a1e1fd20c9832b38a (build verification pending).
 - Transfer engine commit: ee9de8d1e671b66ba3a66f484848a637b0a5de1b (Debug build and artifact upload succeeded).
 - UI wiring commit: d6bf74c35c27134726a9be22bda50ff9ae18ca14 (GitHub Actions verification pending).
