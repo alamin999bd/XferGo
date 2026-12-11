@@ -35,6 +35,7 @@ Last updated: 2026-12-11
 - Build #57 succeeded after QR nonce binding and single-use enforcement.
 - Build #58 succeeded for receiver-side PIN rate limiting (commit `7e468536`): five incorrect PIN attempts trigger a 60-second lockout; successful PIN verification resets the failure counter.
 - Transfer speed and estimated-time display implemented in commits `ace974db` (engine callback), `ee2b5d92` (UI), and `1dcbb8ea` (overflow-safe speed/ETA calculation). Build #64 succeeded.
+- Receiver error handling updated in commits `4bb8d6e` (separate listener accept failures from per-connection failures) and `61e1c38` (UI only shows stopped state for listener failure); CI build pending.
 - CI success confirms compilation/package build only; it does not prove two-device runtime interoperability.
 
 ## Not implemented / remaining
