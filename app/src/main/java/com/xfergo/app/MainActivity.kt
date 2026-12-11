@@ -443,7 +443,6 @@ private fun ReceiveScreen(onBack: () -> Unit) {
                             Text(receiveEtaText, color = Color.White, fontSize = 12.sp)
                         }
                     }
-                    }
                     OutlinedButton(
                         onClick = {
                             receiverTask?.cancelCurrentTransfer()
