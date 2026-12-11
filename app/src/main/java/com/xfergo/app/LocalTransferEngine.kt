@@ -445,7 +445,7 @@ object LocalTransferEngine {
                     val total = sources.fold(0L) { accumulated, source -> Math.addExact(accumulated, source.size) }
                     var sent = 0L
                     val transferStartedAtNanos = System.nanoTime()
-                    val buffer = ByteArray(BUFFER_SIZE)
+                    val buffer = ByteArray(if (useChunkedProtocol) TransferChunkFrame.MAX_CHUNK_BYTES else BUFFER_SIZE)
                     for ((fileIndex, source) in sources.withIndex()) {
                         task.checkActive()
                         val digest = MessageDigest.getInstance("SHA-256")
