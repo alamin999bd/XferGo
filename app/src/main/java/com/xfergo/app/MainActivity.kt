@@ -72,12 +72,13 @@ private fun XferGoApp(context: Context) {
     when (screen) {
         "send" -> SendScreen(pickedFiles, { screen = "home" }, { pickedFiles = it }, context)
         "receive" -> ReceiveScreen { screen = "home" }
-        else -> HomeScreen({ screen = "send" }, { screen = "receive" })
+        "history" -> HistoryScreen(context, { screen = "home" })
+        else -> HomeScreen({ screen = "send" }, { screen = "receive" }, { screen = "history" })
     }
 }
 
 @Composable
-private fun HomeScreen(onSend: () -> Unit, onReceive: () -> Unit) {
+private fun HomeScreen(onSend: () -> Unit, onReceive: () -> Unit, onHistory: () -> Unit) {
     Surface(Modifier.fillMaxSize(), color = Navy) {
         Column(Modifier.fillMaxSize().padding(22.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -104,10 +105,10 @@ private fun HomeScreen(onSend: () -> Unit, onReceive: () -> Unit) {
                 }
             }
             Text("QUICK ACCESS", color = Cyan, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+            Card(onClick = onHistory, colors = CardDefaults.cardColors(containerColor = Panel)) {
                 Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.History, null, tint = Cyan); Text("  Transfer history", color = Color.White)
-                    Spacer(Modifier.weight(1f)); Text("Coming soon", color = Muted, fontSize = 12.sp)
+                    Spacer(Modifier.weight(1f)); Text("View", color = Cyan, fontSize = 12.sp)
                 }
             }
             Spacer(Modifier.weight(1f))
@@ -181,8 +182,14 @@ private fun SendScreen(files: List<PickedFile>, onBack: () -> Unit, onFilesPicke
                         progress = if (total > 0L) (sent.toDouble() / total).toFloat().coerceIn(0f, 1f) else 0f
                         progressText = "${formatSize(sent)} / ${formatSize(total)}"
                     } },
-                    onComplete = { MainHandler.post { sending = false; sendTask = null; progress = 1f; status = "Transfer completed successfully." } },
-                    onError = { error -> MainHandler.post { sending = false; sendTask = null; status = if (error == "Transfer cancelled") error else "Transfer failed: $error" } }
+                    onComplete = { MainHandler.post {
+                        files.forEach { TransferHistoryStore.add(context, "Sent", it.name, it.size, "Completed") }
+                        sending = false; sendTask = null; progress = 1f; status = "Transfer completed successfully."
+                    } },
+                    onError = { error -> MainHandler.post {
+                        files.forEach { TransferHistoryStore.add(context, "Sent", it.name, it.size, if (error == "Transfer cancelled") "Cancelled" else "Failed") }
+                        sending = false; sendTask = null; status = if (error == "Transfer cancelled") error else "Transfer failed: $error"
+                    } }
                 )
             },
             modifier = Modifier.fillMaxWidth(), enabled = files.isNotEmpty() && receiverIp.isNotBlank() && pin.length == 6 && !sending,
@@ -223,6 +230,7 @@ private fun ReceiveScreen(onBack: () -> Unit) {
                     status = "Incoming transfer request. Review the files."
                 } },
                 onComplete = { saved -> MainHandler.post {
+                    saved.forEach { TransferHistoryStore.add(appContext, "Received", it.name, it.length(), "Completed") }
                     received = saved
                     status = "Received ${saved.size} file(s) successfully."
                     incoming = null; approveAction = null
@@ -282,6 +290,42 @@ private fun ReceiveScreen(onBack: () -> Unit) {
 }
 
 @Composable
+@Composable
+private fun HistoryScreen(context: Context, onBack: () -> Unit) {
+    var records by remember { mutableStateOf(TransferHistoryStore.read(context)) }
+    ScreenFrame("Transfer history", onBack) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Recent transfers", color = Color.White, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            TextButton(onClick = { TransferHistoryStore.clear(context); records = emptyList() }, enabled = records.isNotEmpty()) {
+                Text("Clear history", color = Cyan)
+            }
+        }
+        if (records.isEmpty()) {
+            Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+                Text("No transfers yet. Completed, failed and cancelled transfers will appear here.",
+                    color = Muted, modifier = Modifier.fillMaxWidth().padding(18.dp))
+            }
+        } else {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(records, key = { it.id }) { item ->
+                    Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(item.fileName, color = Color.White, fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.weight(1f), maxLines = 2)
+                                Text(item.status, color = if (item.status == "Completed") Cyan else Muted, fontSize = 11.sp)
+                            }
+                            Text("${item.direction} • ${formatSize(item.size)}", color = Muted, fontSize = 12.sp)
+                            Text(java.text.DateFormat.getDateTimeInstance().format(java.util.Date(item.timestamp)),
+                                color = Muted, fontSize = 11.sp)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 private fun ScreenFrame(title: String, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     Surface(Modifier.fillMaxSize(), color = Navy) {
         Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
