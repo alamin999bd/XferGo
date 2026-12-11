@@ -262,7 +262,7 @@ class TlsPinningSocketIntegrationTest {
                         output.flush()
                     }
                     thread.join(5_000L)
-                    assertTrue("Combined TLS/PIN/approval server timed out", !thread.isAlive)
+                    assertTrue("Combined TLS/PIN/approval server timed out; stack=" + thread.stackTrace.joinToString(" <- "), !thread.isAlive)
                     assertEquals(null, serverFailure.get())
                     if (accepted) {
                         assertTrue(receivedPayload.get()?.contentEquals(byteArrayOf(0x41, 0x42, 0x43)) == true)
