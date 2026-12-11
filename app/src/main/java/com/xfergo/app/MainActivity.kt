@@ -289,8 +289,7 @@ private fun ReceiveScreen(onBack: () -> Unit) {
     }
 }
 
-@Composable
-// Transfer history UI; ScreenFrame is composable so it can host Material components.
+// Transfer history UI.
 @Composable
 private fun HistoryScreen(context: Context, onBack: () -> Unit) {
     var records by remember { mutableStateOf(TransferHistoryStore.read(context)) }
