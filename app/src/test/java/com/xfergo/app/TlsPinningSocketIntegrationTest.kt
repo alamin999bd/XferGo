@@ -159,7 +159,8 @@ class TlsPinningSocketIntegrationTest {
         val serverFailure = AtomicReference<Throwable?>(null)
         val thread = Thread {
             try {
-                listener.accept().use { socket ->
+                listener.accept().use { rawSocket ->
+                    val socket = rawSocket as SSLSocket
                     socket.startHandshake()
                     socket.getOutputStream().write("TLS_PIN_OK".toByteArray(Charsets.US_ASCII))
                     socket.getOutputStream().flush()
