@@ -41,6 +41,7 @@ import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.security.SecureRandom
 import java.util.Locale
+import java.util.Collections
 
 private val Navy = Color(0xFF071426)
 private val Panel = Color(0xFF10243B)
@@ -204,12 +205,13 @@ private fun ReceiveScreen(onBack: () -> Unit) {
     var approveAction by remember { mutableStateOf<((Boolean) -> Unit)?>(null) }
     var received by remember { mutableStateOf<List<File>>(emptyList()) }
     var serverError by remember { mutableStateOf<String?>(null) }
+    val appContext = androidx.compose.ui.platform.LocalContext.current
 
     DisposableEffect(pin) {
         var server: ServerSocket? = null
         try {
             server = LocalTransferEngine.startReceiver(
-                context = androidx.compose.ui.platform.LocalContext.current,
+                context = appContext,
                 pin = pin,
                 onRequest = { files, respond -> MainHandler.post {
                     incoming = files
@@ -297,8 +299,8 @@ private fun transferFieldColors() = OutlinedTextFieldDefaults.colors(
 )
 
 private fun findLocalIpv4(): String? = runCatching {
-    val addresses = NetworkInterface.getNetworkInterfaces().toList()
-        .flatMap { it.inetAddresses.toList() }
+    val addresses = Collections.list(NetworkInterface.getNetworkInterfaces())
+        .flatMap { Collections.list(it.inetAddresses) }
         .filterIsInstance<Inet4Address>()
         .filter { !it.isLoopbackAddress && !it.isLinkLocalAddress }
     addresses.firstOrNull { it.isSiteLocalAddress }?.hostAddress
