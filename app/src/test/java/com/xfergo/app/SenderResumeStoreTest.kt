@@ -63,6 +63,31 @@ class SenderResumeStoreTest {
         catch (_: IllegalStateException) { }
     }
 
+    @Test fun verifiesPersistedStagedSourceBytes() {
+        val root = temporaryFolder.newFolder()
+        val bytes = "XferGo immutable staged bytes".toByteArray()
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
+            .joinToString("") { byte -> "%02x".format(byte) }
+        val fileName = ".xfergo-source-${UUID.randomUUID()}.bin"
+        java.io.File(root, fileName).writeBytes(bytes)
+        val value = session().copy(sources = listOf(
+            SenderResumeSource("source.bin", bytes.size.toLong(), fileName, digest)
+        ))
+        val store = SenderResumeStore(temporaryFolder.newFolder())
+        store.save(value)
+        assertTrue(store.verifyStagedSources(root, value))
+        java.io.File(root, fileName).appendBytes(byteArrayOf(9))
+        assertFalse(store.verifyStagedSources(root, value))
+    }
+
+    @Test fun rejectsMissingStagedSource() {
+        val root = temporaryFolder.newFolder()
+        val value = session()
+        val store = SenderResumeStore(temporaryFolder.newFolder())
+        store.save(value)
+        assertFalse(store.verifyStagedSources(root, value))
+    }
+
     @Test fun deletesSession() {
         val store = SenderResumeStore(temporaryFolder.newFolder())
         val value = session()
