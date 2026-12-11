@@ -48,7 +48,7 @@ internal class SourceStager(
         val digest = MessageDigest.getInstance("SHA-256")
         var copied = 0L
         val buffer = ByteArray(BUFFER_SIZE)
-        try {
+        return try {
             source.use { input ->
                 FileOutputStream(temporary).use { raw ->
                     while (true) {
