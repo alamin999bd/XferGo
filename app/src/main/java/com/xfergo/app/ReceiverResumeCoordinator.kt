@@ -42,6 +42,7 @@ internal class ReceiverResumeCoordinator(
             require(source.index == manifest.fileIndex) { "Resume file index mismatch" }
             require(source.name == manifest.fileName) { "Resume file name mismatch" }
             require(source.size == manifest.fileSize) { "Resume file size mismatch" }
+            require(source.sha256Hex == manifest.sourceSha256Hex) { "Resume source content identity mismatch" }
 
             val root = receivedDirectory.canonicalFile
             require(root.isDirectory) { "Received folder is unavailable" }
