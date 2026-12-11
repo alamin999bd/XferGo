@@ -18,6 +18,8 @@ Last updated: 2026-12-11
 - [x] Six-digit pairing PIN and explicit receiver approval.
 - [x] 64 KiB streaming blocks and transfer progress.
 - [x] Sender cancellation by closing the active socket.
+- [x] Sender-side pause/resume: transfer loop pauses between streaming reads and resumes on request; receiver keeps the approved socket open during pauses. Receiver can still cancel the active incoming transfer.
+- [x] Retry control for interrupted/cancelled sends; retries restart the selected files from the beginning (not byte-offset resume).
 - [x] Receiver-side cancellation: closes the active accepted connection, resolves any pending approval as declined, removes an incomplete file, and keeps the listening socket available for the next sender. Receiver task also closes the listener and active connection when the screen is disposed.
 - [x] SHA-256 per-file integrity verification; corrupt/partial files are deleted.
 - [x] Receiver remains available for sequential sender sessions while Receive screen is open.
@@ -44,7 +46,7 @@ Last updated: 2026-12-11
 - [x] QR pairing foundation: Receive screen generates a QR containing local IP, port, six-digit PIN, TLS fingerprint, random nonce and 5-minute expiry; user can refresh it.
 - [x] Sender QR scanning and strict format/expiry validation before populating connection fields.
 - [x] Bind QR nonce to the active receiver session: the receiver checks the current nonce and server-side expiry before PIN/file metadata, consumes the QR token once, and refresh invalidates the previous session. Manual IP + PIN + TLS fingerprint connections remain available without a QR nonce.
-- [ ] Pause/resume and retry of interrupted transfers.
+- [x] Pause/resume and retry of interrupted transfers (retry restarts from the beginning; no byte-offset resume). Build verification for the latest pause/resume UI and engine commits is pending.
 - [x] Transfer speed display: sender reports average throughput from bytes sent and elapsed transfer time, plus estimated time remaining; shown alongside the progress bar. Build #64 succeeded; actual-device speed/ETA accuracy still requires testing.
 - [ ] Simultaneous multi-device/group sending.
 - [x] In-app Received file browser, open/share/export to a user-selected public location through Android Create Document, and delete. Added a restricted FileProvider for open/share; Build #72 succeeded. Real-device behavior remains untested.
