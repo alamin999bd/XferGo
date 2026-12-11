@@ -201,7 +201,7 @@ private fun saveReceivedFileToDownloads(context: Context, file: File): Uri {
             file.inputStream().buffered().use { input -> input.copyTo(output) }
         } ?: error("Could not open Downloads destination")
         val ready = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
-        resolver.update(destination, ready, null, null)
+        require(resolver.update(destination, ready, null, null) > 0) { "Could not finalize Downloads item" }
         return destination
     } catch (error: Exception) {
         runCatching { resolver.delete(destination, null, null) }
