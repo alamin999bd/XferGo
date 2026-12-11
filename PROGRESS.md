@@ -39,7 +39,11 @@ Last updated: 2026-12-11
 - [x] Protocol v2 negotiation and compatibility path: versioned header + explicit ACK; same-pinned-certificate reconnect for legacy fallback only if the peer closes before ACK. No fallback on TLS/fingerprint failure. Older installed APK interoperability still needs two-device testing.
 - [x] Private binary resume manifest store with strict validation, atomic replacement, 20-record cap and seven-day expiry; unit tested.
 - [x] Immutable sender source staging: ContentResolver streams are copied to app-private no-backup storage, size/hash checked and fsynced; 2 GiB quota, 16 MiB reserve and seven-day stale cleanup.
-- [x] Receiver 1 MiB chunk checkpoint writer is connected to negotiated chunk receive: each accepted frame is validated, appended, fsynced and then committed to the private manifest. Interrupted I/O preserves the hidden partial file and manifest; successful full-file SHA-256 verification atomically finalizes the file and removes its manifest. Builds #181–#194 passed.
+- [x] Receiver 1 MiB chunk checkpoint writer is connected to negotiated chunk receive: each accepted frame is validated, appended, fsynced and then committed to the private manifest. Interrupted I/O preserves the hidden partial file and manifest; successful full-file SHA-256 verification atomically finalizes the file and removes its manifest.
+- [x] Authenticated resume negotiation is integrated into the v2 chunk protocol. After TLS pinning, PIN validation and fresh receiver approval, sender and receiver exchange the persisted transfer ID, pinned receiver fingerprint, ordered file identities and SHA-256 digests. Receiver validates the matching checkpoint, source digest, partial-file path and committed offset, truncates uncommitted tail bytes, and returns a bounded resume offset. Sender re-verifies every staged source and continues from that offset. Legacy fallback remains separate and does not send the resume handshake.
+- [x] Added sender Resume/Cancel controls for saved interrupted transfers. Pending sessions retain their immutable staged sources for up to seven days; successful resume or explicit cancellation removes the saved session and staged copies.
+- [x] Resume manifest format v2 binds each receiver checkpoint to the full source SHA-256 digest. Storage preflight after resume negotiation checks only the bytes still required.
+- [x] Added receiver checkpoint coordinator tests for offset recovery, tail truncation, receiver identity mismatch, file metadata mismatch, changed source digest and invalid partial files. Added protocol capability dependency tests.
 - [x] Added and integrated negotiated chunk-frame transfer into LocalTransferEngine: new sender advertises the chunk capability; receiver validates transfer UUID, file index, exact sequential byte offset and bounded payload (max 1 MiB) before writing. Sender uses 1 MiB chunks. Old legacy raw transfer remains available through the existing same-pinned-certificate fallback. The isolated codec has six focused tests and protocol tests cover capability acceptance/unknown-bit rejection. Durable fsync checkpoints are not yet connected to this network path.
 
 ## Automated CI verification
@@ -54,10 +58,10 @@ Last updated: 2026-12-11
 ## Remaining work
 - [x] Integrate chunk capability negotiation and chunk framing into LocalTransferEngine while preserving legacy transfer path; Builds #181–#194 completed successfully.
 - [x] Persist sender transfer ID, pinned receiver fingerprint, host/port, staged filenames, source sizes and SHA-256 digests in an atomic private sender session store. Staged source copies now live in no-backup app storage and are retained for up to seven days after transport I/O failures. Nine sender-store tests added, including full staged-file size/SHA-256 verification before reconnect. TLS authentication failures do not retain a pending session. [ ] Load these sessions into a Resume UI and use them in reconnect negotiation.
-- [ ] Add reconnect negotiation that loads the sender session, validates staged file size/hash and same pinned receiver certificate, then repeats PIN validation and receiver approval. The new codec is not yet wired into LocalTransferEngine.
+- [x] Add reconnect negotiation that loads the sender session, validates staged file size/hash and same pinned receiver certificate, then repeats PIN validation and receiver approval. Integrated into LocalTransferEngine; physical reconnect tests remain pending.
 - [x] Connect DurableChunkWriter to incoming chunk handling with per-chunk fsync and manifest checkpointing; validate offsets and finalize only after full-file SHA-256. [ ] Reconnect must load and verify the saved checkpoint before continuing.
-- [ ] Add UI/history states and Resume/Cancel/Retry controls.
-- [ ] Add tests for interrupted writes, wrong offsets, changed source, low storage, duplicate names, replay, legacy/new negotiation and safe downgrade.
+- [x] Add Send-screen Interrupted Transfers list with Resume and Cancel; ordinary Retry remains restart-from-zero.
+- [ ] Add end-to-end socket tests for interruption/reconnect, completed-file boundary, replay and legacy/new negotiation; current unit tests cover the resume codec, checkpoint store, source digest binding, offset and partial-file validation. Low-storage and duplicate-name physical tests remain pending.
 - [ ] Simultaneous multi-device receiving/sending remains unimplemented; current group sending is sequential.
 - [ ] Online/remote transfer; architecture and provider requirements are documented in REMOTE_TRANSFER_PLAN.md. No provider or credentials are configured.
 - [ ] Public Downloads/MediaStore save; currently app-specific Received storage with SAF export.
@@ -80,7 +84,7 @@ No keystore, private key or password is committed to the repository. Do not repl
 - Received files are stored in app-specific external storage; use Export to copy to a public folder.
 - Some content providers do not report file sizes; those files are rejected.
 - QR code contains connection credentials and must be shared only with a trusted nearby device.
-- Durable byte-offset resume is not enabled yet; current pause/resume only works on the live socket and Retry starts from byte zero.
+- Durable byte-offset resume is now integrated in code, including saved-session UI and authenticated offset negotiation, but has not yet been verified between two physical phones. Pause/resume still works on a live socket; Retry starts from byte zero, while the new Resume action uses the saved session.
 - The chunk codec and checkpoint writer are tested groundwork, not a working resume feature.
 
 ## Delivery phases
