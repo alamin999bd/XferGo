@@ -675,7 +675,8 @@ object LocalTransferEngine {
         pin: String,
         onProgress: (Long, Long, Long, Long) -> Unit,
         onComplete: () -> Unit,
-        onError: (String) -> Unit
+        onError: (String) -> Unit,
+        hostOverride: String? = null
     ): TransferTask {
         val task = TransferTask()
         Thread {
@@ -700,11 +701,15 @@ object LocalTransferEngine {
                     }
                     SourceStager.StagedSource(source.name, source.size, file, digest).also { staged += it }
                 }
+                val reconnectHost = hostOverride?.trim()?.takeIf { it.isNotEmpty() } ?: session.host
+                require(reconnectHost.length <= 255 && reconnectHost.none { it.code < 33 || it.code == 127 }) {
+                    "Invalid receiver address"
+                }
                 val rawSocket = Socket()
                 task.attach(rawSocket)
-                rawSocket.connect(InetSocketAddress(session.host, session.port), 10_000)
+                rawSocket.connect(InetSocketAddress(reconnectHost, session.port), 10_000)
                 val tls = TlsIdentity.pinnedClientContext(session.receiverFingerprint)
-                    .socketFactory.createSocket(rawSocket, session.host, session.port, true) as SSLSocket
+                    .socketFactory.createSocket(rawSocket, reconnectHost, session.port, true) as SSLSocket
                 task.attach(tls)
                 tls.soTimeout = 60_000
                 tls.startHandshake()
