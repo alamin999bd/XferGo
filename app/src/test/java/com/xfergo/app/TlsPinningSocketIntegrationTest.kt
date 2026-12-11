@@ -470,4 +470,85 @@ class TlsPinningSocketIntegrationTest {
         assertTrue(store.load(transferId)?.completed == true)
         root.deleteRecursively()
     }
+
+    @Test
+    fun legacyPeerFallbackReconnectsWithSamePinnedCertificateAndWithoutQrNonce() {
+        val identity = createIdentity()
+        val fingerprint = TlsIdentity.fingerprint(identity.certificate)
+        val listener = serverContext(identity).serverSocketFactory.createServerSocket(
+            0, 2, InetAddress.getByName("127.0.0.1")
+        ) as SSLServerSocket
+        val serverFailure = AtomicReference<Throwable?>(null)
+        val receivedNonce = AtomicReference<String?>(null)
+        val thread = Thread {
+            try {
+                listener.accept().use { raw ->
+                    val socket = raw as SSLSocket
+                    socket.soTimeout = 10_000
+                    socket.startHandshake()
+                    val input = DataInputStream(BufferedInputStream(socket.getInputStream()))
+                    check(input.readInt() == 0x58464731)
+                    receivedNonce.set(input.readUTF())
+                    check(input.readUTF() == "123456")
+                    val firstHeader = TransferProtocol.readHeader(input, 100)
+                    check(!firstHeader.isLegacy)
+                    // Simulate an older receiver closing when it cannot parse the v2 marker.
+                }
+                listener.accept().use { raw ->
+                    val socket = raw as SSLSocket
+                    socket.soTimeout = 10_000
+                    socket.startHandshake()
+                    val input = DataInputStream(BufferedInputStream(socket.getInputStream()))
+                    val output = DataOutputStream(BufferedOutputStream(socket.getOutputStream()))
+                    check(input.readInt() == 0x58464731)
+                    val retryNonce = input.readUTF()
+                    check(retryNonce.isEmpty())
+                    check(input.readUTF() == "123456")
+                    val legacyHeader = TransferProtocol.readHeader(input, 100)
+                    check(legacyHeader.isLegacy && legacyHeader.fileCount == 1)
+                    check(input.readUTF() == "legacy-fallback.bin")
+                    check(input.readLong() == 1L)
+                    output.writeBoolean(true)
+                    output.flush()
+                    check(input.readUnsignedByte() == 0x7F)
+                }
+            } catch (error: Throwable) {
+                serverFailure.set(error)
+            } finally {
+                runCatching { listener.close() }
+            }
+        }
+        thread.start()
+
+        fun openPinned(): SSLSocket {
+            val socket = TlsIdentity.pinnedClientContext(fingerprint).socketFactory
+                .createSocket("127.0.0.1", listener.localPort) as SSLSocket
+            socket.soTimeout = 10_000
+            socket.startHandshake()
+            return socket
+        }
+
+        val negotiated = SenderProtocolNegotiator.negotiate(
+            initialSocket = openPinned(),
+            fileCount = 1,
+            pin = "123456",
+            pairingNonce = "single-use-qr-nonce",
+            reconnectPinned = ::openPinned,
+            checkActive = {}
+        )
+        assertFalse(negotiated.useChunkedProtocol)
+        negotiated.socket.use { socket ->
+            negotiated.output.writeUTF("legacy-fallback.bin")
+            negotiated.output.writeLong(1L)
+            negotiated.output.flush()
+            assertTrue(negotiated.input.readBoolean())
+            negotiated.output.writeByte(0x7F)
+            negotiated.output.flush()
+        }
+        thread.join(10_000L)
+        assertTrue("Legacy fallback receiver timed out", !thread.isAlive)
+        assertEquals("single-use-qr-nonce", receivedNonce.get())
+        assertEquals(null, serverFailure.get())
+        listener.close()
+    }
 }
