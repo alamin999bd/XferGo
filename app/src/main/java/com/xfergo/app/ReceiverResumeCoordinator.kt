@@ -150,7 +150,7 @@ internal class ReceiverResumeCoordinator(
     }
 
     private fun findFinalizedCandidate(root: File, manifest: ResumeManifest): File? {
-        val safeName = safeReceivedFileName(manifest.fileName)
+        val safeName = LocalTransferEngine.safeReceivedFileName(manifest.fileName)
         val dot = safeName.lastIndexOf('.').takeIf { it > 0 }
         val base = if (dot == null) safeName else safeName.substring(0, dot)
         val extension = if (dot == null) "" else safeName.substring(dot)
