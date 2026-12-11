@@ -67,7 +67,7 @@ Last updated: 2026-12-11
 - [x] Connect DurableChunkWriter to incoming chunk handling with per-chunk fsync and manifest checkpointing; validate offsets and finalize only after full-file SHA-256. Reconnect loads and verifies the saved checkpoint before continuing.
 - [x] Add Send-screen Interrupted Transfers list with Resume and Cancel; ordinary Retry remains restart-from-zero.
 - [x] Add a loopback socket integration test that disconnects after a durable chunk, reconnects with the same transfer ID, resumes at the committed offset, verifies the full SHA-256 and finalizes the file; Build #248 passed.
-- [ ] Extend socket integration coverage to the full LocalTransferEngine accept/approval/TLS path, process restart, replay and legacy/new negotiation. Two-device, low-storage and duplicate-name tests remain pending.
+- [ ] Extend socket integration coverage to the full LocalTransferEngine accept/approval/TLS path, process restart, replay and legacy/new negotiation. Two-device, low-storage and end-to-end duplicate-name tests remain pending.
 - [ ] Simultaneous multi-device receiving/sending remains unimplemented; current group sending is sequential.
 - [ ] Online/remote transfer; architecture and provider requirements are documented in REMOTE_TRANSFER_PLAN.md. No provider or credentials are configured.
 - [x] Public Downloads/MediaStore save added for Android 10+; older Android versions use SAF export. Device verification remains pending.
