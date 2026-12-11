@@ -60,9 +60,13 @@ object LocalTransferEngine {
         onRequest: (List<IncomingFile>, (Boolean) -> Unit) -> Unit,
         onComplete: (List<File>) -> Unit,
         onError: (String) -> Unit,
-        port: Int = DEFAULT_PORT
+        port: Int = DEFAULT_PORT,
+        expectedQrNonce: String? = null,
+        expectedQrExpiryEpochSeconds: Long? = null
     ): ServerSocket {
         require(pin.length == 6 && pin.all { it.isDigit() }) { "PIN must be 6 digits" }
+        require((expectedQrNonce == null) == (expectedQrExpiryEpochSeconds == null)) { "QR nonce and expiry must be supplied together" }
+        val qrNonceConsumed = AtomicBoolean(false)
         val server = TlsIdentity.serverContext(context).serverSocketFactory.createServerSocket(port) as SSLServerSocket
         Thread {
             server.use { listener ->
@@ -71,7 +75,7 @@ object LocalTransferEngine {
                         (listener.accept() as SSLSocket).use { socket ->
                             socket.soTimeout = 60_000
                             socket.startHandshake()
-                            receiveOne(context.applicationContext, socket, pin, onRequest, onComplete)
+                            receiveOne(context.applicationContext, socket, pin, onRequest, onComplete, expectedQrNonce, expectedQrExpiryEpochSeconds, qrNonceConsumed)
                         }
                     } catch (e: Exception) {
                         if (listener.isClosed) break
@@ -88,11 +92,21 @@ object LocalTransferEngine {
         socket: Socket,
         expectedPin: String,
         onRequest: (List<IncomingFile>, (Boolean) -> Unit) -> Unit,
-        onComplete: (List<File>) -> Unit
+        onComplete: (List<File>) -> Unit,
+        expectedQrNonce: String?,
+        expectedQrExpiryEpochSeconds: Long?,
+        qrNonceConsumed: AtomicBoolean
     ) {
         val input = DataInputStream(BufferedInputStream(socket.getInputStream()))
         val output = DataOutputStream(BufferedOutputStream(socket.getOutputStream()))
         require(input.readInt() == MAGIC) { "Unsupported XferGo connection" }
+        val presentedQrNonce = input.readUTF()
+        if (presentedQrNonce.isNotEmpty()) {
+            require(expectedQrNonce != null && expectedQrExpiryEpochSeconds != null) { "This receiver has no active QR pairing session" }
+            require(presentedQrNonce == expectedQrNonce) { "Pairing QR is no longer active. Scan the latest QR code." }
+            require(System.currentTimeMillis() / 1000L <= expectedQrExpiryEpochSeconds) { "Pairing QR has expired. Scan the latest QR code." }
+            require(qrNonceConsumed.compareAndSet(false, true)) { "Pairing QR has already been used. Refresh the QR code." }
+        }
         require(input.readUTF() == expectedPin) { "Incorrect pairing PIN" }
         val count = input.readInt()
         require(count in 1..MAX_FILES) { "Invalid file count" }
@@ -162,7 +176,8 @@ object LocalTransferEngine {
         onProgress: (Long, Long) -> Unit,
         onComplete: () -> Unit,
         onError: (String) -> Unit,
-        port: Int = DEFAULT_PORT
+        port: Int = DEFAULT_PORT,
+        pairingNonce: String? = null
     ): TransferTask {
         val task = TransferTask()
         Thread {
@@ -202,6 +217,7 @@ object LocalTransferEngine {
                     val output = DataOutputStream(BufferedOutputStream(tlsConnection.getOutputStream()))
                     val input = DataInputStream(BufferedInputStream(tlsConnection.getInputStream()))
                     output.writeInt(MAGIC)
+                    output.writeUTF(pairingNonce.orEmpty())
                     output.writeUTF(pin)
                     output.writeInt(sources.size)
                     sources.forEach { task.checkActive(); output.writeUTF(it.name); output.writeLong(it.size) }
