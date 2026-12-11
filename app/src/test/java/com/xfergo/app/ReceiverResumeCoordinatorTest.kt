@@ -272,4 +272,35 @@ class ReceiverResumeCoordinatorTest {
             f.coordinator.inspect(f.request).response.decision
         )
     }
+
+    @Test fun restoresCheckpointFromFreshStoreInstanceAfterReceiverProcessRestart() {
+        val root = temporaryFolder.newFolder()
+        val received = File(root, "Received").apply { mkdirs() }
+        val metadata = File(root, "resume").apply { mkdirs() }
+        val id = UUID.randomUUID().toString()
+        val partialName = ".xfergo-$id.part"
+        val partial = File(received, partialName).apply {
+            writeBytes(byteArrayOf(10, 20, 30, 40, 50))
+        }
+        val sourceDigest = "ef".repeat(32)
+        val manifest = ResumeManifest(
+            id, 0, "restart.bin", 100L, 3L, fingerprint,
+            partialName, System.currentTimeMillis(), sourceDigest
+        )
+        ResumeManifestStore(metadata).save(manifest)
+
+        // Re-open all persistent state as a new app process would.
+        val restartedStore = ResumeManifestStore(metadata)
+        val restartedCoordinator = ReceiverResumeCoordinator(received, restartedStore, fingerprint)
+        val request = ResumeHandshake.Request(
+            id, fingerprint,
+            listOf(ResumeHandshake.FileIdentity(0, "restart.bin", 100L, sourceDigest))
+        )
+        val result = restartedCoordinator.inspect(request)
+
+        assertEquals(ResumeHandshake.Decision.RESUME, result.response.decision)
+        assertEquals(3L, result.response.offset)
+        assertEquals(listOf<Byte>(10, 20, 30), partial.readBytes().toList())
+        assertEquals(manifest, restartedStore.load(id))
+    }
 }
