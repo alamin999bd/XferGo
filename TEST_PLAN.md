@@ -12,7 +12,10 @@ A successful CI run is not evidence that two devices can transfer files successf
 
 - [x] Build #138: initial resume manifest unit tests pass (save/load, invalid offset, unsafe filename, expiry and deletion).
 - [x] Build #143: adversarial manifest tests pass (canonical UUID, malformed partial filename UUID, truncated metadata cleanup and record cap).
+- [x] Build #163: immutable source staging tests pass (exact byte/hash, short/long source rejection, cache quota and cancellation cleanup); Debug APK and Source ZIP uploaded.
+- [x] Build #167: durable chunk writer tests pass (sequential 1 MiB-bounded checkpoints, strict offsets, fsync-before-manifest, uncommitted-tail truncation and committed-prefix hash); Debug APK and Source ZIP uploaded.
 - [ ] Resume manifest writes remain atomic under interrupted-write testing; malformed/truncated manifests are rejected and discarded.
+- [ ] Network protocol must be integrated with the chunk checkpoint writer; current chunk writer is isolated and does not yet enable resumable transfers.
 - [ ] Protocol header tests pass for legacy count boundaries, version-2 header parsing, invalid header marker, unsupported version, unknown capability flags and invalid file-count bounds.
 - [ ] Versioned sender receives the explicit receiver ACK before metadata is sent.
 - [ ] Older receiver compatibility fallback occurs only after pre-ACK EOF and a fresh TLS handshake with the same pinned certificate.
