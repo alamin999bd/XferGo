@@ -51,6 +51,7 @@ Last updated: 2026-12-11
 
 ## Automated CI verification
 - Build #240 completed successfully after the multi-file completed-checkpoint changes: all unit tests, Debug APK build, APK upload, Source ZIP packaging and upload passed.
+- Build #312 passed sender-side automatic v2-to-legacy reconnect tests over pinned TLS, all unit tests, Debug APK build, APK artifact upload and Source ZIP packaging/upload.
 - Build #306 passed receiver process-restart recovery tests, all unit tests, Debug APK build, APK artifact upload and Source ZIP packaging/upload.
 - Build #303 passed deterministic PIN lockout/reset tests, all unit tests, Debug APK build, APK artifact upload and Source ZIP packaging/upload.
 - Build #299 passed QR replay-before-ACK and legacy-header admission tests, all unit tests, Debug APK build, APK artifact upload and Source ZIP packaging/upload.
