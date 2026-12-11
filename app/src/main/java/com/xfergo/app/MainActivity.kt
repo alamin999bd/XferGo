@@ -1,6 +1,8 @@
 package com.xfergo.app
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
@@ -10,6 +12,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.Image as ComposeImage
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -124,6 +128,7 @@ private fun SendScreen(files: List<PickedFile>, onBack: () -> Unit, onFilesPicke
     var receiverIp by remember { mutableStateOf("") }
     var pin by remember { mutableStateOf("") }
     var receiverFingerprint by remember { mutableStateOf("") }
+    var scanningQr by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("Select files, then enter the receiver's IP and PIN.") }
     var sending by remember { mutableStateOf(false) }
     var sendTask by remember { mutableStateOf<LocalTransferEngine.TransferTask?>(null) }
@@ -135,6 +140,10 @@ private fun SendScreen(files: List<PickedFile>, onBack: () -> Unit, onFilesPicke
     val peerDiscovery = remember { NsdPeerDiscovery(context) }
     DisposableEffect(peerDiscovery) { onDispose { peerDiscovery.close() } }
 
+    val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) scanningQr = true else status = "Camera permission is required to scan a pairing QR."
+    }
+
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         val selected = uris.mapNotNull { uri ->
             runCatching { context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
@@ -144,6 +153,33 @@ private fun SendScreen(files: List<PickedFile>, onBack: () -> Unit, onFilesPicke
     }
 
     ScreenFrame("Send files", onBack) {
+        Text("PAIR WITH QR", color = Cyan, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        OutlinedButton(
+            onClick = {
+                if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                    scanningQr = true
+                } else cameraPermission.launch(Manifest.permission.CAMERA)
+            },
+            modifier = Modifier.fillMaxWidth(), enabled = !sending
+        ) { Text(if (scanningQr) "Scanning…" else "Scan receiver QR code") }
+        if (scanningQr) {
+            QrScannerView(
+                modifier = Modifier.fillMaxWidth().height(300.dp),
+                onResult = { raw ->
+                    scanningQr = false
+                    runCatching { PairingQr.parsePayload(raw) }
+                        .onSuccess { session ->
+                            receiverIp = session.host
+                            pin = session.pin
+                            receiverFingerprint = session.fingerprint
+                            status = "QR verified. Review the receiver details, then send."
+                        }
+                        .onFailure { error -> status = "Invalid pairing QR: ${error.message ?: "unknown error"}" }
+                },
+                onError = { error -> scanningQr = false; status = error }
+            )
+            OutlinedButton(onClick = { scanningQr = false }, modifier = Modifier.fillMaxWidth()) { Text("Close scanner") }
+        }
         Text("SELECT FILES", color = Cyan, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         Text("Photos, videos, music, documents, APKs and other files are supported.", color = Muted)
         Button(onClick = { picker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Cyan)) {
