@@ -488,41 +488,18 @@ object LocalTransferEngine {
                 )
                 savedTransferId = transferId
                 preserveStagedSources = true
-                var useChunkedProtocol = true
-                var tlsConnection = connectPinned()
-                var output: DataOutputStream
-                var input: DataInputStream
-                try {
-                    output = DataOutputStream(BufferedOutputStream(tlsConnection.getOutputStream()))
-                    input = DataInputStream(BufferedInputStream(tlsConnection.getInputStream()))
-                    output.writeInt(MAGIC)
-                    output.writeUTF(pairingNonce.orEmpty())
-                    output.writeUTF(pin)
-                    TransferProtocol.writeVersionedHeader(
-                        output, sources.size,
-                        capabilities = TransferProtocol.CHUNKED_TRANSFER_CAPABILITY or TransferProtocol.RESUME_HANDSHAKE_CAPABILITY,
-                        maxFiles = MAX_FILES
-                    )
-                    output.flush()
-                    val acknowledgement = input.readUnsignedByte()
-                    require(acknowledgement == TransferProtocol.VERSIONED_HEADER_ACK) { "Receiver returned an invalid protocol acknowledgement" }
-                } catch (legacyPeer: EOFException) {
-                    // Retry only when a peer closes before acknowledging the versioned header.
-                    // A fresh TLS handshake must validate the exact same pinned certificate.
-                    runCatching { tlsConnection.close() }
-                    task.checkActive()
-                    useChunkedProtocol = false
-                    tlsConnection = connectPinned()
-                    output = DataOutputStream(BufferedOutputStream(tlsConnection.getOutputStream()))
-                    input = DataInputStream(BufferedInputStream(tlsConnection.getInputStream()))
-                    output.writeInt(MAGIC)
-                    // A legacy receiver may already have consumed the one-time QR nonce.
-                    // Retry uses manual pairing, still requiring this PIN and pinned TLS identity.
-                    output.writeUTF("")
-                    output.writeUTF(pin)
-                    output.writeInt(sources.size)
-                    output.flush()
-                }
+                val negotiated = SenderProtocolNegotiator.negotiate(
+                    initialSocket = connectPinned(),
+                    fileCount = sources.size,
+                    pin = pin,
+                    pairingNonce = pairingNonce,
+                    reconnectPinned = ::connectPinned,
+                    checkActive = task::checkActive
+                )
+                val tlsConnection = negotiated.socket
+                val output = negotiated.output
+                val input = negotiated.input
+                val useChunkedProtocol = negotiated.useChunkedProtocol
 
                 tlsConnection.use { activeConnection ->
                     task.attach(activeConnection)
