@@ -14,6 +14,8 @@ A successful CI run is not evidence that two devices can transfer files successf
 - [x] Build #143: adversarial manifest tests pass (canonical UUID, malformed partial filename UUID, truncated metadata cleanup and record cap).
 - [x] Build #163: immutable source staging tests pass (exact byte/hash, short/long source rejection, cache quota and cancellation cleanup); Debug APK and Source ZIP uploaded.
 - [x] Build #167: durable chunk writer tests pass (sequential 1 MiB-bounded checkpoints, strict offsets, fsync-before-manifest, uncommitted-tail truncation and committed-prefix hash); Debug APK and Source ZIP uploaded.
+- [x] Build #222: receiver resume coordinator, manifest v2 source-digest binding, protocol capability tests, all unit tests, Debug APK and Source ZIP passed/uploaded.
+- [x] Build #226: integrated durable-resume implementation and documentation passed unit tests, Debug APK build and artifact packaging/upload.
 - [x] Resume manifest format v2 stores the full source SHA-256 identity; malformed/truncated metadata and invalid source digests are rejected and discarded by unit tests.
 - [x] Network protocol is integrated with the chunk checkpoint writer and reconnect handshake; this is no longer isolated groundwork.
 - [x] Protocol header unit tests cover legacy count boundaries, version-2 parsing, unsupported version, unknown capability flags, resume-capability dependency and invalid file-count bounds.
