@@ -32,7 +32,8 @@ Last updated: 2026-12-11
 - Builds #36 and #37 succeeded after socket-cleanup and progress-file corrections.
 - QR generation dependency, payload helper and Receive-screen display are committed; Build #40 retry succeeded (Maven Central HTTP 429 was transient). Build #52 succeeded after QR scanner CameraX compile fixes.
 - Sender QR scanner added with CameraX + ML Kit; scanner validates scheme/version, exact field set, IPv4, fixed port, six-digit PIN, SHA-256 fingerprint, UUID nonce and five-minute expiry before filling fields. Receiver now verifies the scanned nonce against the active receiver session, enforces its own expiry, and accepts each QR nonce only once. Editing connection fields switches back to manual PIN + TLS fingerprint mode.
-- Build #57 succeeded after QR nonce binding and single-use enforcement. PIN lockout implementation has been committed and its CI build is pending.
+- Build #57 succeeded after QR nonce binding and single-use enforcement.
+- Build #58 succeeded for receiver-side PIN rate limiting (commit `7e468536`): five incorrect PIN attempts trigger a 60-second lockout; successful PIN verification resets the failure counter.
 - CI success confirms compilation/package build only; it does not prove two-device runtime interoperability.
 
 ## Not implemented / remaining
@@ -44,7 +45,7 @@ Last updated: 2026-12-11
 - [ ] Simultaneous multi-device/group sending.
 - [ ] In-app Received file browser, open/share/export to public Downloads.
 - [ ] Online/remote transfer.
-- [x] Receiver-side PIN rate limiting: five incorrect attempts trigger a 60-second lockout; successful PIN verification resets the failure counter. Automated build pending; runtime behavior still requires two-device verification.
+- [x] Receiver-side PIN rate limiting: five incorrect attempts trigger a 60-second lockout; successful PIN verification resets the failure counter. Build #58 succeeded; runtime behavior still requires two-device verification.
 - [ ] Signed Release APK workflow and XferGo-specific signing configuration.
 - [ ] Source ZIP packaging.
 - [ ] Real two-device transfer, TLS fingerprint mismatch, hotspot and NSD testing on Android devices.
