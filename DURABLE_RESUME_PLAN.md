@@ -25,7 +25,7 @@ Allow a sender to reconnect after Wi-Fi/hotspot interruption and continue an app
 - Frame fields: fixed XFC1 marker, canonical lowercase UUID transfer ID, file index 0..99, nonnegative offset, payload length and payload.
 - Maximum payload is 1 MiB. The reader validates length before allocating and uses readFully to reject truncated frames.
 - Six codec tests cover round-trip, maximum chunk, invalid UUID, invalid index/offset, oversized declared length and wrong marker.
-- The codec is now used by LocalTransferEngine after negotiated capability acknowledgement. Sender sends 1 MiB frames; receiver validates transfer ID, file index, exact sequential offset and declared-size bounds before writing. Legacy clients still use the raw-byte path. Chunk frames currently write to the existing temporary-file stream; DurableChunkWriter fsync checkpoints and reconnect resume are not yet integrated.
+- The codec is used by LocalTransferEngine after negotiated capability acknowledgement. Sender sends 1 MiB frames; receiver validates transfer ID, file index, exact sequential offset and declared-size bounds. Legacy clients still use the raw-byte path. Receiver now writes negotiated chunks through DurableChunkWriter, which fsyncs each chunk before atomically checkpointing the manifest. Interrupted I/O preserves the partial file/manifest; successful full-file hash verification finalizes the file and removes the manifest. Reconnect loading/continuation and resume UI are not yet integrated.
 
 ## Durable checkpoints
 - DurableChunkWriter is implemented in isolation.
@@ -56,7 +56,7 @@ Allow a sender to reconnect after Wi-Fi/hotspot interruption and continue an app
 6. [x] Advertise chunk capability after both network endpoints support it; implement per-file chunk framing in sender and receiver. CI verification is pending.
 7. [x] Add transfer ID to negotiated chunk session and per-frame metadata. [ ] Bind sender source identity/hash metadata for reconnect resume.
 8. [ ] Add reconnect exchange, per-reconnect TLS/PIN/approval and resume-offset validation.
-9. [ ] Connect receiver checkpoint writer, recovery, final full-file hash and atomic finalization.
+9. [x] Connect receiver checkpoint writer with per-chunk fsync, manifest offsets and full-file hash/atomic finalization. [ ] Load and verify saved checkpoints during reconnect.
 10. [ ] Add UI/history resume controls and interruption recovery tests.
 11. [ ] Run CI, review artifacts and perform two-device LAN acceptance tests.
 
