@@ -25,7 +25,7 @@ Allow XferGo to receive from more than one sender at the same time without allow
 - Every sender still requires a separate explicit approval.
 
 ## Implementation sequence
-1. Extract a testable bounded receiver-session coordinator with deterministic admission, capacity and shutdown behavior.
+1. [x] Extract a testable bounded receiver-session coordinator with deterministic admission, capacity and shutdown behavior (`ReceiverSessionCapacity` + `ReceiverSessionRegistry`).
 2. Refactor `LocalTransferEngine` so the accept loop dispatches each accepted socket to a bounded worker and each transfer gets an independent session object.
 3. Replace the single approval callback with session-ID-based approval/cancel operations.
 4. Change Receive UI to show a queue/list of pending requests and independent progress/cancel controls for active sessions.
