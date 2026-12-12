@@ -617,4 +617,118 @@ class TlsPinningSocketIntegrationTest {
         assertEquals(null, serverFailure.get())
         listener.close()
     }
+
+    @Test
+    fun twoPinnedTlsSendersCompleteIndependentVerifiedTransfersConcurrently() {
+        val identity = createIdentity()
+        val fingerprint = TlsIdentity.fingerprint(identity.certificate)
+        val listener = serverContext(identity).serverSocketFactory.createServerSocket(
+            0, 2, InetAddress.getByName("127.0.0.1")
+        ) as SSLServerSocket
+        val registry = ReceiverSessionRegistry()
+        val workers = java.util.concurrent.Executors.newFixedThreadPool(2)
+        val accepted = java.util.concurrent.CountDownLatch(2)
+        val finished = java.util.concurrent.CountDownLatch(2)
+        val received = java.util.concurrent.ConcurrentHashMap<String, ByteArray>()
+        val failure = AtomicReference<Throwable?>(null)
+        val acceptor = Thread {
+            try {
+                repeat(2) {
+                    val socket = listener.accept() as SSLSocket
+                    val session = registry.open() ?: error("Concurrent session capacity exhausted")
+                    session.attachSocket(socket)
+                    accepted.countDown()
+                    workers.execute {
+                        socket.use { peer ->
+                            try {
+                                peer.soTimeout = 15_000
+                                peer.startHandshake()
+                                val input = DataInputStream(BufferedInputStream(peer.inputStream))
+                                val output = DataOutputStream(BufferedOutputStream(peer.outputStream))
+                                val header = TransferAdmission.authenticate(
+                                    input, output, "123456",
+                                    TransferAdmission.PinAttemptLimiter(),
+                                    null, null, AtomicBoolean(false), 100
+                                )
+                                check(header.fileCount == 1)
+                                val name = input.readUTF()
+                                val size = input.readLong()
+                                check(name in setOf("peer-a.bin", "peer-b.bin"))
+                                check(size in 1..1_000_000)
+                                val approval = ReceiverApprovalGate()
+                                approval.approve(true)
+                                output.writeBoolean(approval.await(2, java.util.concurrent.TimeUnit.SECONDS))
+                                output.flush()
+                                val payload = ByteArray(size.toInt())
+                                input.readFully(payload)
+                                val senderDigest = ByteArray(32)
+                                input.readFully(senderDigest)
+                                val actual = java.security.MessageDigest.getInstance("SHA-256").digest(payload)
+                                check(java.security.MessageDigest.isEqual(senderDigest, actual))
+                                check(received.putIfAbsent(name, payload) == null)
+                            } catch (error: Throwable) {
+                                if (!session.isCancelled()) failure.compareAndSet(null, error)
+                            } finally {
+                                registry.finish(session.id)
+                                finished.countDown()
+                            }
+                        }
+                    }
+                }
+            } catch (error: Throwable) {
+                failure.compareAndSet(null, error)
+            }
+        }.apply { isDaemon = true; start() }
+
+        val payloads = mapOf(
+            "peer-a.bin" to ByteArray(256_123) { (it % 251).toByte() },
+            "peer-b.bin" to ByteArray(311_777) { ((it * 7) % 253).toByte() }
+        )
+        val start = java.util.concurrent.CountDownLatch(1)
+        val senders = java.util.concurrent.Executors.newFixedThreadPool(2)
+        try {
+            val futures = payloads.map { (name, payload) ->
+                senders.submit {
+                    start.await()
+                    TlsIdentity.pinnedClientContext(fingerprint).socketFactory
+                        .createSocket("127.0.0.1", listener.localPort).use { raw ->
+                            val socket = raw as SSLSocket
+                            socket.soTimeout = 15_000
+                            socket.startHandshake()
+                            val input = DataInputStream(BufferedInputStream(socket.inputStream))
+                            val output = DataOutputStream(BufferedOutputStream(socket.outputStream))
+                            output.writeInt(0x58464731)
+                            output.writeUTF("")
+                            output.writeUTF("123456")
+                            TransferProtocol.writeVersionedHeader(output, 1, maxFiles = 100)
+                            output.flush()
+                            assertEquals(TransferProtocol.VERSIONED_HEADER_ACK, input.readUnsignedByte())
+                            output.writeUTF(name)
+                            output.writeLong(payload.size.toLong())
+                            output.flush()
+                            assertTrue(input.readBoolean())
+                            output.write(payload)
+                            output.write(java.security.MessageDigest.getInstance("SHA-256").digest(payload))
+                            output.flush()
+                        }
+                }
+            }
+            start.countDown()
+            futures.forEach { it.get(25, java.util.concurrent.TimeUnit.SECONDS) }
+            assertTrue("Receiver did not admit both TLS peers", accepted.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            assertTrue("Concurrent TLS sessions did not finish", finished.await(20, java.util.concurrent.TimeUnit.SECONDS))
+            failure.get()?.let { throw AssertionError("Concurrent TLS transfer failed", it) }
+            assertEquals(2, received.size)
+            payloads.forEach { (name, expected) ->
+                assertArrayEquals("Integrity mismatch for $name", expected, received[name])
+            }
+        } finally {
+            runCatching { listener.close() }
+            registry.close()
+            senders.shutdownNow()
+            workers.shutdownNow()
+            acceptor.join(5_000)
+        }
+    }
+
 }
