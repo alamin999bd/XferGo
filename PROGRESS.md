@@ -99,6 +99,11 @@ Last updated: 2026-12-11
 
 No keystore, private key or password is committed to the repository. Do not replace or lose the XferGo keystore after publishing the first signed APK.
 
+## Next implementation task: bounded concurrent receiving
+- [x] Inspected the production accept loop, `ReceiverTask`, approval gate and Receive UI. Confirmed the receiver currently handles each accepted socket inline and the UI exposes only one pending approval/progress state.
+- [x] Added `MULTI_RECEIVER_PLAN.md` with a conservative two-active-session limit, bounded admission queue, per-session socket/approval/cancellation/progress ownership, shared PIN lockout, preserved single-use QR replay protection, and staged implementation/test criteria.
+- [ ] Implement the bounded session coordinator and per-session lifecycle; do not claim concurrent receiving until socket integration tests and CI pass.
+
 ## Known limitations
 - Both devices must currently be connected to the same Wi-Fi/hotspot network.
 - Receiver must keep the Receive screen open and approve each incoming transfer.
