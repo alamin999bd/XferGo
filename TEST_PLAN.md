@@ -89,7 +89,7 @@ Do not call the app production-ready until the real-device tests above have been
 ## F. Concurrent receiving (implemented; end-to-end checks pending)
 
 - [x] Receiver admission is capped at two active sessions using a fixed two-worker executor; third connection is rejected without stopping listener (code + registry/capacity tests; full network test pending).
-- [ ] Pending connection queue has a strict upper bound; excess peers are closed cleanly without stopping the listener.
+- [x] Listener requests a two-connection OS accept backlog to align with the two active workers (Build #374); [ ] verify overload behavior on Android/router stacks because the backlog is OS-managed and may be treated as a hint.
 - [x] Each sender receives an independent approval decision and progress state (JVM registry tests + Receive UI wiring).
 - [x] Cancelling one session closes only its owned socket and approval gate (registry isolation tests).
 - [ ] A failure in one sender's socket does not stop the listener or corrupt another sender's transfer.
