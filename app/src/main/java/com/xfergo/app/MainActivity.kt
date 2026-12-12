@@ -68,6 +68,14 @@ private val MainHandler = Handler(Looper.getMainLooper())
 private data class PickedFile(val uri: Uri, val name: String, val size: Long)
 private data class ReceiverTarget(val host: String, val pin: String, val fingerprint: String, val nonce: String?)
 private data class PendingReceiveRequest(val sessionId: String, val files: List<LocalTransferEngine.IncomingFile>)
+private data class ReceiveProgressState(
+    val fileName: String,
+    val fileProgress: Float,
+    val overallProgress: Float,
+    val progressText: String,
+    val speedText: String,
+    val etaText: String
+)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -488,15 +496,8 @@ private fun ReceiveScreen(onBack: () -> Unit) {
     var status by remember { mutableStateOf("Starting receiver…") }
     val pendingRequests = remember { mutableStateListOf<PendingReceiveRequest>() }
     val approvalActions = remember { mutableStateMapOf<String, (Boolean) -> Unit>() }
-    var activeReceiveSessionId by remember { mutableStateOf<String?>(null) }
+    val receiveProgresses = remember { mutableStateMapOf<String, ReceiveProgressState>() }
     var received by remember { mutableStateOf<List<File>>(emptyList()) }
-    var receiveFileName by remember { mutableStateOf("") }
-    var receiveFileProgress by remember { mutableStateOf(0f) }
-    var receiveOverallProgress by remember { mutableStateOf(0f) }
-    var receiveProgressText by remember { mutableStateOf("") }
-    var receiveSpeedText by remember { mutableStateOf("") }
-    var receiveEtaText by remember { mutableStateOf("") }
-    var receiving by remember { mutableStateOf(false) }
     var receiverTask by remember { mutableStateOf<LocalTransferEngine.ReceiverTask?>(null) }
     var serverError by remember { mutableStateOf<String?>(null) }
     val appContext = androidx.compose.ui.platform.LocalContext.current
@@ -524,37 +525,35 @@ private fun ReceiveScreen(onBack: () -> Unit) {
                     status = "Incoming transfer request. Review the files."
                 } },
                 onReceiveProgress = { sessionId, fileName, fileBytes, fileTotal, allBytes, allTotal, speedBytesPerSecond, etaSeconds -> MainHandler.post {
-                    activeReceiveSessionId = sessionId
-                    receiving = true
-                    receiveFileName = fileName
-                    receiveFileProgress = if (fileTotal > 0L) (fileBytes.toDouble() / fileTotal.toDouble()).toFloat().coerceIn(0f, 1f) else 0f
-                    receiveOverallProgress = if (allTotal > 0L) (allBytes.toDouble() / allTotal.toDouble()).toFloat().coerceIn(0f, 1f) else 0f
-                    receiveProgressText = "${formatSize(fileBytes)} / ${formatSize(fileTotal)} • Total ${formatSize(allBytes)} / ${formatSize(allTotal)}"
-                    receiveSpeedText = formatSpeed(speedBytesPerSecond)
-                    receiveEtaText = if (etaSeconds > 0L) "About ${formatDuration(etaSeconds)} remaining" else if (allBytes >= allTotal) "Finishing…" else "Calculating remaining time…"
+                    receiveProgresses[sessionId] = ReceiveProgressState(
+                        fileName = fileName,
+                        fileProgress = if (fileTotal > 0L) (fileBytes.toDouble() / fileTotal.toDouble()).toFloat().coerceIn(0f, 1f) else 0f,
+                        overallProgress = if (allTotal > 0L) (allBytes.toDouble() / allTotal.toDouble()).toFloat().coerceIn(0f, 1f) else 0f,
+                        progressText = "${formatSize(fileBytes)} / ${formatSize(fileTotal)} • Total ${formatSize(allBytes)} / ${formatSize(allTotal)}",
+                        speedText = formatSpeed(speedBytesPerSecond),
+                        etaText = if (etaSeconds > 0L) "About ${formatDuration(etaSeconds)} remaining" else if (allBytes >= allTotal) "Finishing…" else "Calculating remaining time…"
+                    )
                 } },
                 onComplete = { sessionId, saved -> MainHandler.post {
-                    if (activeReceiveSessionId == sessionId) {
-                        receiving = false
-                        activeReceiveSessionId = null
-                    }
-                    receiveFileProgress = 1f
-                    receiveOverallProgress = 1f
+                    receiveProgresses.remove(sessionId)
                     saved.forEach { TransferHistoryStore.add(appContext, "Received", it.name, it.length(), "Completed") }
                     received = received + saved
                     status = "Received ${saved.size} file(s) successfully."
                     approvalActions.remove(sessionId)
                     pendingRequests.removeAll { it.sessionId == sessionId }
                 } },
-                onError = { message -> MainHandler.post {
-                    receiving = false
+                onError = { sessionId, message -> MainHandler.post {
+                    if (sessionId != null) {
+                        receiveProgresses.remove(sessionId)
+                        approvalActions.remove(sessionId)
+                        pendingRequests.removeAll { it.sessionId == sessionId }
+                    }
                     if (message.startsWith("LISTENER_STOPPED:")) {
                         serverError = message.removePrefix("LISTENER_STOPPED:").trim()
                         status = "Receiver stopped: $serverError"
                     } else {
                         status = message
                     }
-                    activeReceiveSessionId = null
                 } },
                 expectedQrNonce = pairingSession.nonce,
                 expectedQrExpiryEpochSeconds = pairingSession.expiresAtEpochSeconds
@@ -600,36 +599,37 @@ private fun ReceiveScreen(onBack: () -> Unit) {
         Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(20.dp)) {
             Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Icon(Icons.Default.CallReceived, null, tint = Cyan)
-                if (receiving) {
-                    Text("RECEIVING: $receiveFileName", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                    LinearProgressIndicator(progress = { receiveFileProgress }, modifier = Modifier.fillMaxWidth(), color = Cyan)
-                    Text("Current file: $receiveProgressText", color = Muted, fontSize = 11.sp)
-                    Text("OVERALL TRANSFER", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                    LinearProgressIndicator(progress = { receiveOverallProgress }, modifier = Modifier.fillMaxWidth(), color = Cyan)
-                    Text("${(receiveOverallProgress * 100).toInt()}% received", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Column {
-                            Text("RECEIVE SPEED", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                            Text(receiveSpeedText, color = Cyan, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                        }
-                        Column(horizontalAlignment = Alignment.End) {
-                            Text("TIME LEFT", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                            Text(receiveEtaText, color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
+                if (receiveProgresses.isNotEmpty()) {
+                    Text("ACTIVE TRANSFERS", color = Cyan, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                    receiveProgresses.toMap().forEach { (sessionId, progress) ->
+                        Card(colors = CardDefaults.cardColors(containerColor = Navy.copy(alpha = 0.55f))) {
+                            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                Text(progress.fileName, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                LinearProgressIndicator(progress = { progress.fileProgress }, modifier = Modifier.fillMaxWidth(), color = Cyan)
+                                Text("Current file: ${progress.progressText}", color = Muted, fontSize = 11.sp)
+                                Text("OVERALL TRANSFER", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                LinearProgressIndicator(progress = { progress.overallProgress }, modifier = Modifier.fillMaxWidth(), color = Cyan)
+                                Text("${(progress.overallProgress * 100).toInt()}% received", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Column {
+                                        Text("RECEIVE SPEED", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                        Text(progress.speedText, color = Cyan, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                    Column(horizontalAlignment = Alignment.End) {
+                                        Text("TIME LEFT", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                        Text(progress.etaText, color = MaterialTheme.colorScheme.onSurface, fontSize = 11.sp)
+                                    }
+                                }
+                                OutlinedButton(onClick = {
+                                    receiverTask?.cancelSession(sessionId)
+                                    receiveProgresses.remove(sessionId)
+                                    approvalActions.remove(sessionId)?.invoke(false)
+                                    pendingRequests.removeAll { it.sessionId == sessionId }
+                                    status = "Transfer cancelled. Other transfers continue."
+                                }, modifier = Modifier.fillMaxWidth()) { Text("Cancel this transfer") }
+                            }
                         }
                     }
-                    OutlinedButton(
-                        onClick = {
-                            activeReceiveSessionId?.let { receiverTask?.cancelSession(it) }
-                            receiving = false
-                            pendingRequests.clear()
-                            approvalActions.clear()
-                            activeReceiveSessionId = null
-                            receiveFileProgress = 0f
-                            receiveOverallProgress = 0f
-                            status = "Transfer cancelled. Receiver is still waiting."
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text("Cancel incoming transfer") }
                 }
                 Text("Ready to receive", color = MaterialTheme.colorScheme.onSurface, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 Text("Connect both phones to the same Wi-Fi network or turn on one phone's hotspot.", color = Muted)
