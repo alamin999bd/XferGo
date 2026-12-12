@@ -6,6 +6,8 @@ import java.net.Socket
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.AbstractExecutorService
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.*
@@ -188,6 +190,43 @@ class ReceiverSessionDispatcherTest {
             awaitRegistryEmpty(registry)
             assertEquals(0, registry.activeCount())
             assertTrue(accepted.isClosed)
+        } finally {
+            runCatching { client.close() }
+            runCatching { accepted.close() }
+            runCatching { listener.close() }
+            registry.close()
+            workers.shutdownNow()
+        }
+    }
+
+
+    @Test
+    fun shutdownBetweenAdmissionAndWorkerSchedulingClosesSocketAndReleasesCapacity() {
+        val registry = ReceiverSessionRegistry()
+        val workers = object : AbstractExecutorService() {
+            @Volatile private var stopped = false
+            override fun shutdown() { stopped = true }
+            override fun shutdownNow(): MutableList<Runnable> { stopped = true; return mutableListOf() }
+            override fun isShutdown(): Boolean = stopped
+            override fun isTerminated(): Boolean = stopped
+            override fun awaitTermination(timeout: Long, unit: TimeUnit): Boolean = stopped
+            override fun execute(command: Runnable) {
+                registry.close()
+                throw RejectedExecutionException("simulated shutdown race")
+            }
+        }
+        val listener = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
+        val client = Socket("127.0.0.1", listener.localPort)
+        val accepted = listener.accept()
+        try {
+            assertFalse(
+                "Dispatcher must reject work if receiver shuts down after admission",
+                dispatchAcceptedReceiverSocket(accepted, registry, workers) { _, _ ->
+                    fail("A task rejected during shutdown must not execute")
+                }
+            )
+            assertTrue("Socket must close after the shutdown race", accepted.isClosed)
+            assertEquals("Shutdown race must not leak a session permit", 0, registry.activeCount())
         } finally {
             runCatching { client.close() }
             runCatching { accepted.close() }
