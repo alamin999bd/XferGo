@@ -28,7 +28,7 @@ class ReceiverConcurrentSocketIntegrationTest {
                 repeat(2) {
                     val socket = listener.accept()
                     val session = registry.open() ?: error("Session capacity unexpectedly exhausted")
-                    sessions[socket.getInputStream().let { socket.inetAddress.hostAddress + ":" + socket.port }] = session
+                    sessions[socket.inetAddress.hostAddress + ":" + socket.port] = session
                     session.attachSocket(socket)
                     accepted.countDown()
                     workers.execute {
@@ -58,9 +58,11 @@ class ReceiverConcurrentSocketIntegrationTest {
             first.soTimeout = 3_000
             second.soTimeout = 3_000
             assertTrue("Both connections should be admitted", accepted.await(3, TimeUnit.SECONDS))
-            val firstSession = sessions[first.inetAddress.hostAddress + ":" + first.port]
+            val firstSession = sessions[first.inetAddress.hostAddress + ":" + first.localPort]
                 ?: sessions.values.first()
-            val secondSession = sessions.values.first { it.id != firstSession.id }
+            val secondSession = sessions[second.inetAddress.hostAddress + ":" + second.localPort]
+                ?: error("Second connection session was not registered")
+            assertNotEquals("Connections must own distinct sessions", firstSession.id, secondSession.id)
 
             assertTrue("First session should cancel independently", firstSession.cancel())
             // Closing the accepted server-side socket is the cancellation contract.
