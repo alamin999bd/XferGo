@@ -855,4 +855,131 @@ class TlsPinningSocketIntegrationTest {
         }
     }
 
+    @Test
+    fun concurrentWrongFingerprintPeerIsRejectedWithoutAffectingPinnedSender() {
+        val identity = createIdentity()
+        val fingerprint = TlsIdentity.fingerprint(identity.certificate)
+        val wrongFingerprint = TlsIdentity.fingerprint(createIdentity().certificate)
+        val listener = serverContext(identity).serverSocketFactory.createServerSocket(
+            0, 2, InetAddress.getByName("127.0.0.1")
+        ) as SSLServerSocket
+        val registry = ReceiverSessionRegistry()
+        val workers = java.util.concurrent.Executors.newFixedThreadPool(2)
+        val accepted = java.util.concurrent.CountDownLatch(2)
+        val finished = java.util.concurrent.CountDownLatch(2)
+        val rejectedHandshake = java.util.concurrent.CountDownLatch(1)
+        val received = AtomicReference<ByteArray?>(null)
+        val failure = AtomicReference<Throwable?>(null)
+        val acceptor = Thread {
+            try {
+                repeat(2) {
+                    val socket = listener.accept() as SSLSocket
+                    val dispatched = dispatchAcceptedReceiverSocket(socket, registry, workers) { peer, session ->
+                        try {
+                            peer.soTimeout = 15_000
+                            (peer as SSLSocket).startHandshake()
+                            val input = DataInputStream(BufferedInputStream(peer.inputStream))
+                            val output = DataOutputStream(BufferedOutputStream(peer.outputStream))
+                            val header = TransferAdmission.authenticate(
+                                input, output, "123456",
+                                TransferAdmission.PinAttemptLimiter(),
+                                null, null, AtomicBoolean(false), 100
+                            )
+                            check(header.fileCount == 1)
+                            val name = input.readUTF()
+                            val size = input.readLong()
+                            check(name == "trusted-peer.bin")
+                            check(size in 1..1_000_000)
+                            val approval = ReceiverApprovalGate()
+                            approval.approve(true)
+                            output.writeBoolean(approval.await(2, java.util.concurrent.TimeUnit.SECONDS))
+                            output.flush()
+                            val payload = ByteArray(size.toInt())
+                            input.readFully(payload)
+                            val senderDigest = ByteArray(32)
+                            input.readFully(senderDigest)
+                            val actual = java.security.MessageDigest.getInstance("SHA-256").digest(payload)
+                            check(java.security.MessageDigest.isEqual(senderDigest, actual))
+                            check(received.compareAndSet(null, payload))
+                            output.writeByte(0x5A)
+                            output.flush()
+                        } catch (error: Throwable) {
+                            if (error is SSLHandshakeException) {
+                                rejectedHandshake.countDown()
+                            } else if (!session.isCancelled()) {
+                                failure.compareAndSet(null, error)
+                            }
+                        } finally {
+                            finished.countDown()
+                        }
+                    }
+                    check(dispatched) { "Receiver could not dispatch one of the concurrent peers" }
+                    accepted.countDown()
+                }
+            } catch (error: Throwable) {
+                failure.compareAndSet(null, error)
+            }
+        }.apply { isDaemon = true; start() }
+
+        val payload = ByteArray(287_321) { ((it * 13) % 251).toByte() }
+        val senders = java.util.concurrent.Executors.newFixedThreadPool(2)
+        val start = java.util.concurrent.CountDownLatch(1)
+        try {
+            val badSender = senders.submit<Boolean> {
+                start.await()
+                val socket = TlsIdentity.pinnedClientContext(wrongFingerprint)
+                    .socketFactory.createSocket("127.0.0.1", listener.localPort) as SSLSocket
+                try {
+                    socket.soTimeout = 15_000
+                    socket.startHandshake()
+                    false
+                } catch (_: SSLHandshakeException) {
+                    true
+                } finally {
+                    runCatching { socket.close() }
+                }
+            }
+            val trustedSender = senders.submit {
+                start.await()
+                TlsIdentity.pinnedClientContext(fingerprint).socketFactory
+                    .createSocket("127.0.0.1", listener.localPort).use { raw ->
+                        val socket = raw as SSLSocket
+                        socket.soTimeout = 15_000
+                        socket.startHandshake()
+                        val input = DataInputStream(BufferedInputStream(socket.inputStream))
+                        val output = DataOutputStream(BufferedOutputStream(socket.outputStream))
+                        output.writeInt(0x58464731)
+                        output.writeUTF("")
+                        output.writeUTF("123456")
+                        TransferProtocol.writeVersionedHeader(output, 1, maxFiles = 100)
+                        output.flush()
+                        assertEquals(TransferProtocol.VERSIONED_HEADER_ACK, input.readUnsignedByte())
+                        output.writeUTF("trusted-peer.bin")
+                        output.writeLong(payload.size.toLong())
+                        output.flush()
+                        assertTrue(input.readBoolean())
+                        output.write(payload)
+                        output.write(java.security.MessageDigest.getInstance("SHA-256").digest(payload))
+                        output.flush()
+                        assertEquals(0x5A, input.readUnsignedByte())
+                    }
+            }
+            start.countDown()
+            assertTrue("Bad-fingerprint sender was not rejected by TLS pinning", badSender.get(20, java.util.concurrent.TimeUnit.SECONDS))
+            trustedSender.get(25, java.util.concurrent.TimeUnit.SECONDS)
+            assertTrue("Receiver did not dispatch both concurrent peers", accepted.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            assertTrue("Both receiver workers did not finish", finished.await(15, java.util.concurrent.TimeUnit.SECONDS))
+            assertTrue("Receiver did not observe the rejected TLS handshake", rejectedHandshake.await(2, java.util.concurrent.TimeUnit.SECONDS))
+            failure.get()?.let { throw AssertionError("Bad-fingerprint peer affected receiver processing", it) }
+            assertArrayEquals("Trusted peer payload must remain intact", payload, received.get())
+        } finally {
+            start.countDown()
+            runCatching { listener.close() }
+            registry.close()
+            senders.shutdownNow()
+            workers.shutdownNow()
+            acceptor.join(5_000)
+        }
+    }
+
 }
