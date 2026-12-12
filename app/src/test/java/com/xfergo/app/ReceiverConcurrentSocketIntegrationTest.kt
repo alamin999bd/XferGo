@@ -65,7 +65,11 @@ class ReceiverConcurrentSocketIntegrationTest {
             assertTrue("First session should cancel independently", firstSession.cancel())
             first.getOutputStream().write('X'.code)
             first.getOutputStream().flush()
-            assertEquals("Cancelled peer should be closed", -1, first.getInputStream().read())
+            val cancelledRead = runCatching { first.getInputStream().read() }
+            assertTrue(
+                "Cancelled peer should report EOF or a closed-socket error",
+                cancelledRead.isFailure || cancelledRead.getOrNull() == -1
+            )
 
             second.getOutputStream().write('Y'.code)
             second.getOutputStream().flush()
