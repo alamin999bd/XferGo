@@ -67,6 +67,7 @@ private val MainHandler = Handler(Looper.getMainLooper())
 
 private data class PickedFile(val uri: Uri, val name: String, val size: Long)
 private data class ReceiverTarget(val host: String, val pin: String, val fingerprint: String, val nonce: String?)
+private data class PendingReceiveRequest(val sessionId: String, val files: List<LocalTransferEngine.IncomingFile>)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -485,8 +486,9 @@ private fun ReceiveScreen(onBack: () -> Unit) {
     val pin = remember { (100000 + SecureRandom().nextInt(900000)).toString() }
     val ip = remember { findLocalIpv4() }
     var status by remember { mutableStateOf("Starting receiver…") }
-    var incoming by remember { mutableStateOf<List<LocalTransferEngine.IncomingFile>?>(null) }
-    var approveAction by remember { mutableStateOf<((Boolean) -> Unit)?>(null) }
+    val pendingRequests = remember { mutableStateListOf<PendingReceiveRequest>() }
+    val approvalActions = remember { mutableStateMapOf<String, (Boolean) -> Unit>() }
+    var activeReceiveSessionId by remember { mutableStateOf<String?>(null) }
     var received by remember { mutableStateOf<List<File>>(emptyList()) }
     var receiveFileName by remember { mutableStateOf("") }
     var receiveFileProgress by remember { mutableStateOf(0f) }
@@ -516,12 +518,13 @@ private fun ReceiveScreen(onBack: () -> Unit) {
             receiverTask = LocalTransferEngine.startReceiver(
                 context = appContext,
                 pin = pin,
-                onRequest = { files, respond -> MainHandler.post {
-                    incoming = files
-                    approveAction = respond
+                onRequest = { sessionId, files, respond -> MainHandler.post {
+                    approvalActions[sessionId] = respond
+                    pendingRequests.add(PendingReceiveRequest(sessionId, files))
                     status = "Incoming transfer request. Review the files."
                 } },
-                onReceiveProgress = { fileName, fileBytes, fileTotal, allBytes, allTotal, speedBytesPerSecond, etaSeconds -> MainHandler.post {
+                onReceiveProgress = { sessionId, fileName, fileBytes, fileTotal, allBytes, allTotal, speedBytesPerSecond, etaSeconds -> MainHandler.post {
+                    activeReceiveSessionId = sessionId
                     receiving = true
                     receiveFileName = fileName
                     receiveFileProgress = if (fileTotal > 0L) (fileBytes.toDouble() / fileTotal.toDouble()).toFloat().coerceIn(0f, 1f) else 0f
@@ -530,14 +533,18 @@ private fun ReceiveScreen(onBack: () -> Unit) {
                     receiveSpeedText = formatSpeed(speedBytesPerSecond)
                     receiveEtaText = if (etaSeconds > 0L) "About ${formatDuration(etaSeconds)} remaining" else if (allBytes >= allTotal) "Finishing…" else "Calculating remaining time…"
                 } },
-                onComplete = { saved -> MainHandler.post {
-                    receiving = false
+                onComplete = { sessionId, saved -> MainHandler.post {
+                    if (activeReceiveSessionId == sessionId) {
+                        receiving = false
+                        activeReceiveSessionId = null
+                    }
                     receiveFileProgress = 1f
                     receiveOverallProgress = 1f
                     saved.forEach { TransferHistoryStore.add(appContext, "Received", it.name, it.length(), "Completed") }
-                    received = saved
+                    received = received + saved
                     status = "Received ${saved.size} file(s) successfully."
-                    incoming = null; approveAction = null
+                    approvalActions.remove(sessionId)
+                    pendingRequests.removeAll { it.sessionId == sessionId }
                 } },
                 onError = { message -> MainHandler.post {
                     receiving = false
@@ -547,8 +554,7 @@ private fun ReceiveScreen(onBack: () -> Unit) {
                     } else {
                         status = message
                     }
-                    incoming = null
-                    approveAction = null
+                    activeReceiveSessionId = null
                 } },
                 expectedQrNonce = pairingSession.nonce,
                 expectedQrExpiryEpochSeconds = pairingSession.expiresAtEpochSeconds
@@ -562,21 +568,31 @@ private fun ReceiveScreen(onBack: () -> Unit) {
         onDispose { nearbyDiscovery.close(); runCatching { receiverTask?.stop() }; receiverTask = null }
     }
 
-    if (incoming != null) {
+    if (pendingRequests.isNotEmpty()) {
+        val request = pendingRequests.first()
         AlertDialog(
             onDismissRequest = { },
             title = { Text("Incoming files") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("A nearby device wants to send these files:")
-                    incoming!!.forEach { file ->
+                    request.files.forEach { file ->
                         Text("• ${file.name} — ${formatSize(file.size)}", fontSize = 13.sp)
                     }
                     Text("Accept only if you trust the sender.", color = Color(0xFFB85C5C))
+                    if (pendingRequests.size > 1) Text("${pendingRequests.size} requests waiting", color = Cyan, fontSize = 12.sp)
                 }
             },
-            confirmButton = { TextButton(onClick = { approveAction?.invoke(true); status = "Receiving files…"; incoming = null }) { Text("Accept") } },
-            dismissButton = { TextButton(onClick = { approveAction?.invoke(false); status = "Transfer declined."; incoming = null }) { Text("Decline") } }
+            confirmButton = { TextButton(onClick = {
+                approvalActions.remove(request.sessionId)?.invoke(true)
+                pendingRequests.removeAll { it.sessionId == request.sessionId }
+                status = "Receiving files…"
+            }) { Text("Accept") } },
+            dismissButton = { TextButton(onClick = {
+                approvalActions.remove(request.sessionId)?.invoke(false)
+                pendingRequests.removeAll { it.sessionId == request.sessionId }
+                status = "Transfer declined."
+            }) { Text("Decline") } }
         )
     }
 
@@ -603,10 +619,11 @@ private fun ReceiveScreen(onBack: () -> Unit) {
                     }
                     OutlinedButton(
                         onClick = {
-                            receiverTask?.cancelCurrentTransfer()
+                            activeReceiveSessionId?.let { receiverTask?.cancelSession(it) }
                             receiving = false
-                            incoming = null
-                            approveAction = null
+                            pendingRequests.clear()
+                            approvalActions.clear()
+                            activeReceiveSessionId = null
                             receiveFileProgress = 0f
                             receiveOverallProgress = 0f
                             status = "Transfer cancelled. Receiver is still waiting."
@@ -640,7 +657,7 @@ private fun ReceiveScreen(onBack: () -> Unit) {
             received.forEach { file -> Text("✓ ${file.name}", color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp) }
             Text("Saved in XferGo's app storage under Received.", color = Muted, fontSize = 12.sp)
         }
-        Text("Keep this screen open while receiving. Nearby discovery works on the same Wi-Fi/hotspot; manual IP entry remains available. Senders are handled one at a time. TLS encrypts the connection; the sender must verify this screen’s fingerprint.", color = Muted, fontSize = 12.sp)
+        Text("Keep this screen open while receiving. Nearby discovery works on the same Wi-Fi/hotspot; manual IP entry remains available. Up to two senders can transfer concurrently. TLS encrypts the connection; the sender must verify this screen’s fingerprint.", color = Muted, fontSize = 12.sp)
     }
 }
 
