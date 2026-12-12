@@ -636,11 +636,9 @@ class TlsPinningSocketIntegrationTest {
                 repeat(2) {
                     val socket = listener.accept() as SSLSocket
                     val dispatched = dispatchAcceptedReceiverSocket(socket, registry, workers) { peer, session ->
-                        var tlsHandshakeCompleted = false
                         try {
                             peer.soTimeout = 15_000
                             (peer as SSLSocket).startHandshake()
-                            tlsHandshakeCompleted = true
                             val input = DataInputStream(BufferedInputStream(peer.inputStream))
                             val output = DataOutputStream(BufferedOutputStream(peer.outputStream))
                             val header = TransferAdmission.authenticate(
@@ -876,9 +874,11 @@ class TlsPinningSocketIntegrationTest {
                 repeat(2) {
                     val socket = listener.accept() as SSLSocket
                     val dispatched = dispatchAcceptedReceiverSocket(socket, registry, workers) { peer, session ->
+                        var tlsHandshakeCompleted = false
                         try {
                             peer.soTimeout = 15_000
                             (peer as SSLSocket).startHandshake()
+                            tlsHandshakeCompleted = true
                             val input = DataInputStream(BufferedInputStream(peer.inputStream))
                             val output = DataOutputStream(BufferedOutputStream(peer.outputStream))
                             val header = TransferAdmission.authenticate(
