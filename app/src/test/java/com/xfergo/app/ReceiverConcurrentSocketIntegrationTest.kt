@@ -63,11 +63,11 @@ class ReceiverConcurrentSocketIntegrationTest {
             val secondSession = sessions.values.first { it.id != firstSession.id }
 
             assertTrue("First session should cancel independently", firstSession.cancel())
-            first.getOutputStream().write('X')
+            first.getOutputStream().write('X'.code)
             first.getOutputStream().flush()
             assertEquals("Cancelled peer should be closed", -1, first.getInputStream().read())
 
-            second.getOutputStream().write('Y')
+            second.getOutputStream().write('Y'.code)
             second.getOutputStream().flush()
             assertEquals("Second peer should still complete its exchange", 'Y'.code, second.getInputStream().read())
 
