@@ -98,3 +98,11 @@ Do not call the app production-ready until the real-device tests above have been
 - [x] Receiver shutdown closes registered sessions and shuts down workers (registry tests; Android runtime test pending).
 - [ ] Two loopback senders transfer distinct payloads concurrently; both final files pass SHA-256 verification.
 - [ ] Existing resume, legacy fallback, TLS pinning and storage preflight tests remain green.
+
+
+## D. Concurrent receiver security checks (2026-12-12)
+- [x] Build #345: 20 simultaneous incorrect-PIN attempts are serialized; only four are counted before the fifth attempt triggers the 60-second lockout, and the remaining attempts are blocked.
+- [x] Build #346: two simultaneous valid connections race to consume the same single-use QR nonce; exactly one receives the versioned protocol ACK and the other is rejected.
+- [ ] Concurrent TLS-pinned senders complete distinct file transfers and both files pass SHA-256 verification.
+- [ ] Cancel/fail one concurrent TLS session and verify the other completes successfully.
+- [ ] Repeat concurrent admission and transfer tests on two physical Android devices.
