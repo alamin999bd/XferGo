@@ -21,11 +21,19 @@ On a computer or Android terminal environment with JDK 17 installed, run:
 keytool -genkeypair -v -keystore xfergo-release.keystore -alias xfergo -keyalg RSA -keysize 2048 -validity 10000
 ```
 
-Convert the file to Base64 text:
+Convert the file to a single-line Base64 value (Linux/Termux):
 
 ```bash
 base64 -w 0 xfergo-release.keystore
 ```
+
+On macOS, use:
+
+```bash
+base64 < xfergo-release.keystore | tr -d '\\n'
+```
+
+Before saving the secret, make sure the complete Base64 output is copied without spaces or line breaks. The release workflow now decodes the file and validates that the configured key alias can be opened before starting the APK build.
 
 Copy the complete output into the `XFERGO_KEYSTORE_BASE64` secret. Store the keystore file and passwords safely outside the repository.
 
