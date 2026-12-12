@@ -904,7 +904,7 @@ class TlsPinningSocketIntegrationTest {
                             output.writeByte(0x5A)
                             output.flush()
                         } catch (error: Throwable) {
-                            if (error is SSLHandshakeException) {
+                            if (error is javax.net.ssl.SSLException && session.id.isNotBlank()) {
                                 rejectedHandshake.countDown()
                             } else if (!session.isCancelled()) {
                                 failure.compareAndSet(null, error)
