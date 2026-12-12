@@ -142,5 +142,7 @@ No keystore, private key or password is committed to the repository. Do not repl
 - [x] Added loopback tests proving cancellation of one production-dispatched session does not interrupt another session.
 - [x] Added production-boundary tests for capacity-full socket rejection, executor rejection cleanup, handler-exception permit release, and registry shutdown closing an active dispatched socket.
 - [x] Made the concurrent cancellation test wait for registry cleanup after worker completion to avoid asserting during the small worker-finally race.
-- [ ] CI verification for commit `78abe16851ea580b15ed0ad1c917740df133b3e5` is pending; do not treat these new tests as passed until GitHub Actions completes.
+- [x] Build #362 verified the dispatcher lifecycle tests, including executor rejection cleanup, handler-exception permit release and active-socket shutdown; all unit tests, Debug APK build/upload and Source ZIP packaging/upload passed.
+- [x] Build #363 verified the progress documentation update; all CI steps passed.
+- [x] Added `shutdownBetweenAdmissionAndWorkerSchedulingClosesSocketAndReleasesCapacity()` to cover shutdown in the admission-to-scheduling race. Build #364 (commit `dc87310e844d598f4e20361ff74688e6c14befb9`) passed all unit tests, Debug APK build/upload and Source ZIP packaging/upload.
 - [ ] Review remaining production lifecycle edge cases and run the full CI suite after any fixes.
