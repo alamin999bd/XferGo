@@ -636,9 +636,11 @@ class TlsPinningSocketIntegrationTest {
                 repeat(2) {
                     val socket = listener.accept() as SSLSocket
                     val dispatched = dispatchAcceptedReceiverSocket(socket, registry, workers) { peer, session ->
+                        var tlsHandshakeCompleted = false
                         try {
                             peer.soTimeout = 15_000
                             (peer as SSLSocket).startHandshake()
+                            tlsHandshakeCompleted = true
                             val input = DataInputStream(BufferedInputStream(peer.inputStream))
                             val output = DataOutputStream(BufferedOutputStream(peer.outputStream))
                             val header = TransferAdmission.authenticate(
@@ -906,7 +908,8 @@ class TlsPinningSocketIntegrationTest {
                             // The sender-side pinning assertion is authoritative. Server-side
                             // TLS providers may report different SSLException subclasses or
                             // close without a deterministic rejection notification.
-                            if (error !is javax.net.ssl.SSLException && !session.isCancelled()) {
+                            val rejectedDuringTls = !tlsHandshakeCompleted && error is java.io.IOException
+                            if (!rejectedDuringTls && !session.isCancelled()) {
                                 failure.compareAndSet(null, error)
                             }
                         } finally {
