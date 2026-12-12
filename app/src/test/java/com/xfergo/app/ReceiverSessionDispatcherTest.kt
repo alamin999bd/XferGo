@@ -274,4 +274,48 @@ class ReceiverSessionDispatcherTest {
         }
     }
 
+
+    @Test
+    fun concurrentReceiverStopCallsCloseAllResourcesWithoutLeakingSessions() {
+        val listener = javax.net.ssl.SSLServerSocketFactory.getDefault()
+            .createServerSocket(0, 1, InetAddress.getByName("127.0.0.1")) as javax.net.ssl.SSLServerSocket
+        val registry = ReceiverSessionRegistry()
+        val workers = Executors.newFixedThreadPool(2)
+        val client = Socket("127.0.0.1", listener.localPort)
+        val accepted = listener.accept() as javax.net.ssl.SSLSocket
+        val session = registry.open("concurrent-stop-session")!!
+        session.attachSocket(accepted)
+        val receiverTask = LocalTransferEngine.ReceiverTask(listener, registry, workers)
+        val stoppers = Executors.newFixedThreadPool(4)
+        val ready = CountDownLatch(4)
+        val start = CountDownLatch(1)
+        val stopped = CountDownLatch(4)
+
+        try {
+            repeat(4) {
+                stoppers.execute {
+                    ready.countDown()
+                    start.await()
+                    receiverTask.stop()
+                    stopped.countDown()
+                }
+            }
+            assertTrue("All stop callers should be ready", ready.await(2, TimeUnit.SECONDS))
+            start.countDown()
+            assertTrue("Concurrent stop calls should all return", stopped.await(3, TimeUnit.SECONDS))
+            assertTrue("Listener must be closed", listener.isClosed)
+            assertTrue("Active socket must be closed", accepted.isClosed)
+            assertEquals("All session permits must be released", 0, registry.activeCount())
+            assertTrue("Worker pool must be shut down", workers.isShutdown)
+            assertNull("Closed registry must reject new sessions", registry.open())
+        } finally {
+            start.countDown()
+            stoppers.shutdownNow()
+            runCatching { client.close() }
+            runCatching { accepted.close() }
+            runCatching { receiverTask.stop() }
+            runCatching { listener.close() }
+        }
+    }
+
 }
