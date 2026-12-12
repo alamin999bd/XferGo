@@ -11,8 +11,8 @@ Allow XferGo to receive from more than one sender at the same time without allow
 
 ## Safety and resource limits
 - Start with a hard maximum of **2 active transfer sessions**. This is a conservative initial limit for the project's Android 13 / Galaxy M12 target; increase only after device performance testing.
-- Use a bounded executor and bounded pending-connection queue. Never create an unbounded thread per incoming socket.
-- Apply socket/handshake/approval timeouts to queued and active connections. Close excess connections cleanly and keep the listener alive.
+- Use a fixed two-worker executor and acquire a session permit before dispatch. For the first implementation, reject excess connections immediately rather than queueing sockets; this avoids stale handshakes and unbounded pending work. Never create an unbounded thread per incoming socket.
+- Apply socket/handshake/approval timeouts to active connections. Close excess connections cleanly and keep the listener alive.
 - Keep one shared, synchronized PIN-attempt limiter per receiver server so parallel attempts cannot bypass the lockout.
 - Preserve TLS fingerprint pinning, receiver approval before payload acceptance, storage preflight, SHA-256 validation and durable-resume identity checks for every session.
 - Each session must own its socket, cancellation token, approval gate, progress state and completion/error result. Cancelling one session must not close another session.
@@ -41,7 +41,7 @@ Allow XferGo to receive from more than one sender at the same time without allow
 
 ## Acceptance criteria
 - No more than two active payload transfers at once.
-- A third connection is queued only within the bounded queue or rejected without stopping the listener.
+- A third connection is rejected cleanly without stopping the listener.
 - Each accepted sender gets its own approval decision and progress state.
 - Declining/cancelling/failing one sender does not interrupt another.
 - Every completed file passes SHA-256 verification and only then appears under its final filename.
