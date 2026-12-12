@@ -23,7 +23,7 @@ Last updated: 2026-12-12
 - [x] Sender pause/resume while the current socket remains connected.
 - [x] Retry after failure/cancellation; retry starts the selected files from the beginning, not from the last byte.
 - [x] SHA-256 per-file integrity verification; incomplete or invalid files are deleted.
-- [x] Receiver can accept sequential senders while the Receive screen remains open.
+- [x] Receiver accepts up to two concurrent sender sessions while the Receive screen remains open (supersedes the original sequential-only implementation).
 - [x] Group send to up to 10 saved receivers sequentially (not simultaneously).
 - [x] Local transfer history (up to 200 metadata records).
 - [x] Nearby-device discovery using Android NSD/mDNS, with manual IP fallback.
@@ -84,7 +84,7 @@ Last updated: 2026-12-12
 - [x] Added actual loopback TLS socket integration tests with ephemeral RSA/X.509 certificates. Matching pinned SHA-256 fingerprint completes the TLS handshake and exchanges application bytes; mismatched fingerprint is rejected during TLS handshake before app protocol data. Test-only Bouncy Castle dependency is isolated to unit tests. Build #278 passed all unit tests, Debug APK build, APK artifact upload and Source ZIP packaging/upload.
 - [x] Extracted `ReceiverApprovalGate` and wired LocalTransferEngine's production receive path to its one-shot decision. Added six tests for explicit approval, explicit decline, timeout, cancellation, first-decision-wins and concurrent approval/cancel races. Build #285 passed all unit tests, Debug APK build, APK artifact upload and Source ZIP packaging/upload. Three intermediate builds (#282–#284) failed on the temporary refactor (`accepted` local reference); corrected before #285.
 - [ ] Physical AndroidKeyStore identity creation + actual receiver approval UI test on device. Two-device LAN interoperability, low-storage behavior, end-to-end duplicate-name behavior and actual older-APK compatibility remain pending.
-- [ ] Simultaneous multi-device receiving/sending remains unimplemented; current group sending is sequential.
+- [x] Concurrent receiving for up to two senders is implemented and JVM loopback-tested; physical multi-device confirmation remains pending. Group sending to up to 10 receivers remains sequential.
 - [ ] Online/remote transfer; architecture and provider requirements are documented in REMOTE_TRANSFER_PLAN.md. No provider or credentials are configured.
 - [x] Public Downloads/MediaStore save added for Android 10+; older Android versions use SAF export. Device verification remains pending.
 - [ ] Physical-device verification: install/launch, QR camera scan, NSD discovery, hotspot compatibility, TLS fingerprint mismatch, correct/incorrect PIN, cancel, pause/resume, retry, large files and Received Files operations.
