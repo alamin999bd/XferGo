@@ -102,7 +102,8 @@ No keystore, private key or password is committed to the repository. Do not repl
 ## Next implementation task: bounded concurrent receiving
 - [x] Inspected the production accept loop, `ReceiverTask`, approval gate and Receive UI. Confirmed the receiver currently handles each accepted socket inline and the UI exposes only one pending approval/progress state.
 - [x] Added `MULTI_RECEIVER_PLAN.md` with a conservative two-active-session limit, bounded admission queue, per-session socket/approval/cancellation/progress ownership, shared PIN lockout, preserved single-use QR replay protection, and staged implementation/test criteria.
-- [ ] Implement the bounded session coordinator and per-session lifecycle; do not claim concurrent receiving until socket integration tests and CI pass.
+- [x] Added `ReceiverSessionCapacity` (two active permits) and `ReceiverSessionRegistry` with unique session IDs, independent approval gates, per-session socket ownership, isolated cancellation, duplicate-ID protection and shutdown cleanup. JVM tests cover capacity, parallel admission, independent decisions, cancellation isolation, late socket attachment and shutdown.
+- [ ] Wire the registry into `LocalTransferEngine` accept loop and expose per-session callbacks to Receive UI; do not claim concurrent receiving until socket integration tests and CI pass.
 
 ## Known limitations
 - Both devices must currently be connected to the same Wi-Fi/hotspot network.
