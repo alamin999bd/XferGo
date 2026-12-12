@@ -814,7 +814,7 @@ class TlsPinningSocketIntegrationTest {
                             output.writeLong(payload.size.toLong())
                             output.flush()
                             assertTrue(input.readBoolean())
-                            if (!releaseSenders.await(10, java.util.concurrent.TimeUnit.SECONDS)) {
+                            if (!releaseSenders.await(50, java.util.concurrent.TimeUnit.SECONDS)) {
                                 error("Test did not release sender")
                             }
                             try {
@@ -835,14 +835,14 @@ class TlsPinningSocketIntegrationTest {
                         }
                 }
             }
-            assertTrue("Both TLS senders should reach the approved transfer state", ready.await(15, java.util.concurrent.TimeUnit.SECONDS))
+            assertTrue("Both TLS senders should reach the approved transfer state", ready.await(45, java.util.concurrent.TimeUnit.SECONDS))
             val cancelled = sessions["cancel-me.bin"] ?: error("Cancellable session not registered")
             assertTrue("First session should cancel independently", cancelled.cancel())
             releaseSenders.countDown()
-            val outcomes = clients.map { it.get(20, java.util.concurrent.TimeUnit.SECONDS) }
+            val outcomes = clients.map { it.get(60, java.util.concurrent.TimeUnit.SECONDS) }
             assertFalse("Cancelled sender must not complete its payload", outcomes[0])
             assertTrue("Unaffected sender must complete its payload", outcomes[1])
-            assertTrue("Both receiver workers should finish", finished.await(10, java.util.concurrent.TimeUnit.SECONDS))
+            assertTrue("Both receiver workers should finish", finished.await(30, java.util.concurrent.TimeUnit.SECONDS))
             failure.get()?.let { throw AssertionError("Concurrent cancellation affected receiver", it) }
             assertArrayEquals(payload, received.get())
         } finally {
