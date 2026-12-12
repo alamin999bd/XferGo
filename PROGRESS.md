@@ -1,6 +1,6 @@
 # XferGo Project Progress
 
-Last updated: 2026-12-11
+Last updated: 2026-12-12
 
 ## Product decisions
 - Android app: XferGo.
@@ -128,3 +128,10 @@ No keystore, private key or password is committed to the repository. Do not repl
 - [x] Added JVM tests for capacity bounds, parallel admission, independent approval/cancellation, socket isolation, shutdown, late socket attachment and duplicate IDs.
 - [x] Build #339 (commit `22ab935c1875214559886e44649e2565fba78522`) passed every CI step: unit tests, Debug APK build/upload, Source ZIP packaging/upload.
 - [ ] Two-sender end-to-end socket transfer and physical-device performance remain unverified. Current QR nonce remains single-use; refresh QR between senders.
+
+
+## Latest automated verification (2026-12-12)
+- [x] Build #345: concurrent PIN-attempt lockout test passed; unit tests, Debug APK build and Source ZIP upload succeeded.
+- [x] Build #346: two simultaneous valid admission attempts using the same single-use QR nonce were raced; exactly one authentication succeeds and receives the versioned-header ACK, while the other is rejected. Unit tests, Debug APK build and Source ZIP upload succeeded.
+- These are JVM automated tests. They do not establish that AndroidKeyStore, the production receiver service, or two physical phones have passed concurrent transfer testing.
+- Next: add/verify a concurrent TLS-pinned multi-peer transfer integration test, including independent file integrity and failure/cancellation isolation; then perform physical-device checks when a second phone is available.
