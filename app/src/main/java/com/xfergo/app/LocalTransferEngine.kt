@@ -42,6 +42,8 @@ object LocalTransferEngine {
     const val DEFAULT_PORT = 43821
     private const val MAGIC = 0x58464731
     private const val MAX_FILES = 100
+    // Bound kernel-queued connections as well as the two active worker sessions.
+    private const val MAX_PENDING_CONNECTIONS = ReceiverSessionCapacity.DEFAULT_MAX_CONCURRENT
     private const val BUFFER_SIZE = 64 * 1024
     private const val MAX_PIN_ATTEMPTS = 5
     private const val PIN_LOCKOUT_MILLIS = 60_000L
@@ -113,7 +115,8 @@ object LocalTransferEngine {
         val qrNonceConsumed = AtomicBoolean(false)
         val pinAttemptLimiter = TransferAdmission.PinAttemptLimiter()
         cleanupAbandonedReceiveFiles(context.applicationContext)
-        val server = TlsIdentity.serverContext(context).serverSocketFactory.createServerSocket(port) as SSLServerSocket
+        val server = TlsIdentity.serverContext(context).serverSocketFactory
+            .createServerSocket(port, MAX_PENDING_CONNECTIONS) as SSLServerSocket
         val registry = ReceiverSessionRegistry()
         val workers = Executors.newFixedThreadPool(ReceiverSessionCapacity.DEFAULT_MAX_CONCURRENT) { runnable ->
             Thread(runnable, "XferGo-Receive-Session").apply { isDaemon = true }
