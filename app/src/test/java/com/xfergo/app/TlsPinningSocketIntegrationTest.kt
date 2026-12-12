@@ -731,4 +731,127 @@ class TlsPinningSocketIntegrationTest {
         }
     }
 
+
+    @Test
+    fun cancellingOnePinnedTlsTransferDoesNotInterruptOtherSender() {
+        val identity = createIdentity()
+        val fingerprint = TlsIdentity.fingerprint(identity.certificate)
+        val listener = serverContext(identity).serverSocketFactory.createServerSocket(
+            0, 2, InetAddress.getByName("127.0.0.1")
+        ) as SSLServerSocket
+        val registry = ReceiverSessionRegistry()
+        val workers = java.util.concurrent.Executors.newFixedThreadPool(2)
+        val ready = java.util.concurrent.CountDownLatch(2)
+        val releaseSenders = java.util.concurrent.CountDownLatch(1)
+        val finished = java.util.concurrent.CountDownLatch(2)
+        val sessions = java.util.concurrent.ConcurrentHashMap<String, ReceiverSessionRegistry.Session>()
+        val received = AtomicReference<ByteArray?>(null)
+        val failure = AtomicReference<Throwable?>(null)
+        val acceptor = Thread {
+            try {
+                repeat(2) {
+                    val socket = listener.accept() as SSLSocket
+                    val session = registry.open() ?: error("Concurrent session capacity exhausted")
+                    session.attachSocket(socket)
+                    workers.execute {
+                        socket.use { peer ->
+                            try {
+                                peer.soTimeout = 15_000
+                                peer.startHandshake()
+                                val input = DataInputStream(BufferedInputStream(peer.inputStream))
+                                val output = DataOutputStream(BufferedOutputStream(peer.outputStream))
+                                val header = TransferAdmission.authenticate(
+                                    input, output, "123456",
+                                    TransferAdmission.PinAttemptLimiter(),
+                                    null, null, AtomicBoolean(false), 100
+                                )
+                                check(header.fileCount == 1)
+                                val name = input.readUTF()
+                                val size = input.readLong()
+                                check(name in setOf("cancel-me.bin", "keep-going.bin"))
+                                check(size == 128_000L)
+                                sessions[name] = session
+                                val approval = ReceiverApprovalGate()
+                                approval.approve(true)
+                                output.writeBoolean(approval.await(2, java.util.concurrent.TimeUnit.SECONDS))
+                                output.flush()
+                                ready.countDown()
+                                val payload = ByteArray(size.toInt())
+                                input.readFully(payload)
+                                val digest = ByteArray(32)
+                                input.readFully(digest)
+                                val actual = java.security.MessageDigest.getInstance("SHA-256").digest(payload)
+                                check(java.security.MessageDigest.isEqual(digest, actual))
+                                if (name == "keep-going.bin") received.set(payload)
+                            } catch (error: Throwable) {
+                                if (!session.isCancelled()) failure.compareAndSet(null, error)
+                                ready.countDown()
+                            } finally {
+                                registry.finish(session.id)
+                                finished.countDown()
+                            }
+                        }
+                    }
+                }
+            } catch (error: Throwable) {
+                failure.compareAndSet(null, error)
+            }
+        }.apply { isDaemon = true; start() }
+
+        val payload = ByteArray(128_000) { (it * 13 % 251).toByte() }
+        val senders = java.util.concurrent.Executors.newFixedThreadPool(2)
+        try {
+            val clients = listOf("cancel-me.bin", "keep-going.bin").map { name ->
+                senders.submit<Boolean> {
+                    TlsIdentity.pinnedClientContext(fingerprint).socketFactory
+                        .createSocket("127.0.0.1", listener.localPort).use { raw ->
+                            val socket = raw as SSLSocket
+                            socket.soTimeout = 15_000
+                            socket.startHandshake()
+                            val input = DataInputStream(BufferedInputStream(socket.inputStream))
+                            val output = DataOutputStream(BufferedOutputStream(socket.outputStream))
+                            output.writeInt(0x58464731)
+                            output.writeUTF("")
+                            output.writeUTF("123456")
+                            TransferProtocol.writeVersionedHeader(output, 1, maxFiles = 100)
+                            output.flush()
+                            assertEquals(TransferProtocol.VERSIONED_HEADER_ACK, input.readUnsignedByte())
+                            output.writeUTF(name)
+                            output.writeLong(payload.size.toLong())
+                            output.flush()
+                            assertTrue(input.readBoolean())
+                            if (!releaseSenders.await(10, java.util.concurrent.TimeUnit.SECONDS)) {
+                                error("Test did not release sender")
+                            }
+                            try {
+                                output.write(payload)
+                                output.write(java.security.MessageDigest.getInstance("SHA-256").digest(payload))
+                                output.flush()
+                                true
+                            } catch (io: java.io.IOException) {
+                                if (name == "cancel-me.bin") false else throw io
+                            }
+                        }
+                }
+            }
+            assertTrue("Both TLS senders should reach the approved transfer state", ready.await(15, java.util.concurrent.TimeUnit.SECONDS))
+            val cancelled = sessions["cancel-me.bin"] ?: error("Cancellable session not registered")
+            assertTrue("First session should cancel independently", cancelled.cancel())
+            releaseSenders.countDown()
+            val outcomes = clients.map { it.get(20, java.util.concurrent.TimeUnit.SECONDS) }
+            assertFalse("Cancelled sender must not complete its payload", outcomes[0])
+            assertTrue("Unaffected sender must complete its payload", outcomes[1])
+            assertTrue("Both receiver workers should finish", finished.await(10, java.util.concurrent.TimeUnit.SECONDS))
+            failure.get()?.let { throw AssertionError("Concurrent cancellation affected receiver", it) }
+            assertArrayEquals(payload, received.get())
+        } finally {
+            releaseSenders.countDown()
+            runCatching { listener.close() }
+            registry.close()
+            senders.shutdownNow()
+            workers.shutdownNow()
+            acceptor.join(5_000)
+        }
+    }
+
 }
