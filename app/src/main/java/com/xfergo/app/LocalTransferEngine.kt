@@ -200,7 +200,7 @@ object LocalTransferEngine {
         val availableBytes = android.os.StatFs(directory.absolutePath).availableBytes
         val rejectionReason = when {
             !receiverApprovalAccepted -> "Transfer declined by receiver"
-            !resumeHandshakeEnabled && totalBytes > availableBytes -> "Not enough storage. Need " +
+            !resumeHandshakeEnabled && !storageRequirementFits(totalBytes, availableBytes) -> "Not enough storage. Need " +
                 formatByteCount(totalBytes) + ", available " + formatByteCount(availableBytes) + "."
             else -> null
         }
@@ -239,7 +239,7 @@ object LocalTransferEngine {
             val requiredRemaining = (totalBytes - completedBytes).coerceAtLeast(0L)
             val currentAvailable = android.os.StatFs(directory.absolutePath).availableBytes
             val response = if (inspection.response.decision != ResumeHandshake.Decision.REJECT &&
-                requiredRemaining > currentAvailable
+                !storageRequirementFits(requiredRemaining, currentAvailable)
             ) {
                 ResumeHandshake.Response(
                     ResumeHandshake.Decision.REJECT, request.transferId, -1, 0L,
