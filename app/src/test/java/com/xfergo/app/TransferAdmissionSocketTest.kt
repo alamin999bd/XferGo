@@ -170,6 +170,59 @@ class TransferAdmissionSocketTest {
     }
 
     @Test
+    fun concurrentValidConnectionsCanConsumeSingleQrNonceOnlyOnce() {
+        val consumed = AtomicBoolean(false)
+        val limiter = TransferAdmission.PinAttemptLimiter()
+        val ready = java.util.concurrent.CountDownLatch(2)
+        val start = java.util.concurrent.CountDownLatch(1)
+        val executor = java.util.concurrent.Executors.newFixedThreadPool(2)
+        try {
+            val attempts = (0 until 2).map {
+                executor.submit<Pair<Boolean, Int>> {
+                    val request = java.io.ByteArrayOutputStream()
+                    DataOutputStream(request).use { output ->
+                        output.writeInt(0x58464731)
+                        output.writeUTF("fresh-qr-nonce")
+                        output.writeUTF("123456")
+                        TransferProtocol.writeVersionedHeader(output, 1, maxFiles = 100)
+                    }
+                    val response = java.io.ByteArrayOutputStream()
+                    ready.countDown()
+                    check(start.await(3, java.util.concurrent.TimeUnit.SECONDS))
+                    try {
+                        TransferAdmission.authenticate(
+                            DataInputStream(java.io.ByteArrayInputStream(request.toByteArray())),
+                            DataOutputStream(response),
+                            "123456",
+                            limiter,
+                            "fresh-qr-nonce",
+                            2_000_000_000L,
+                            consumed,
+                            100,
+                            nowEpochSeconds = 1_900_000_000L
+                        )
+                        true to response.size()
+                    } catch (_: IllegalArgumentException) {
+                        false to response.size()
+                    }
+                }
+            }
+            assertTrue("Both peers should be ready",
+                ready.await(3, java.util.concurrent.TimeUnit.SECONDS))
+            start.countDown()
+            val results = attempts.map { it.get(5, java.util.concurrent.TimeUnit.SECONDS) }
+            assertEquals("Exactly one peer may consume the QR nonce", 1, results.count { it.first })
+            assertEquals("Exactly one peer must be rejected", 1, results.count { !it.first })
+            assertEquals("Only the winning peer receives a protocol ACK", 1,
+                results.count { it.second == 1 })
+            assertEquals("Nonce remains consumed after the winning admission", true, consumed.get())
+        } finally {
+            start.countDown()
+            executor.shutdownNow()
+        }
+    }
+
+    @Test
     fun acceptsLegacyHeaderWithoutSendingVersionedAcknowledgement() {
         val bytes = java.io.ByteArrayOutputStream()
         DataOutputStream(bytes).use { output ->
