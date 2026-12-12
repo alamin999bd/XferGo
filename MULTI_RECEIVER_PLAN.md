@@ -30,3 +30,10 @@ Receive from more than one sender at the same time without allowing one sender's
 
 ## Acceptance
 CI success verifies compilation and automated JVM tests only. Do not claim real multi-device operation or production readiness until the end-to-end and physical-device checks above pass.
+
+
+## Latest security test progress (2026-12-12)
+- [x] Concurrent PIN lockout test passed in Build #345.
+- [x] Concurrent single-use QR nonce consumption test passed in Build #346: exactly one of two simultaneous valid admission attempts succeeds and receives ACK.
+- [ ] TLS-pinned concurrent peers must each complete a distinct file transfer with verified SHA-256.
+- [ ] Failure/cancellation isolation must be exercised with concurrent TLS peers.
