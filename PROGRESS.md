@@ -168,3 +168,10 @@ No keystore, private key or password is committed to the repository. Do not repl
 - [x] Build #374 (commit `ea7cff6deca41aa7f6548c1be60d9d64e9b48f0e`) passed all unit tests, Debug APK build, APK artifact upload, Source ZIP packaging and upload.
 - [x] Build #373 was an older overlapping documentation-only commit run that still contained the earlier flaky TLS test and failed that test; the later code commit Build #374 passed the corrected suite. Do not treat #373 as the current main-branch result.
 - [ ] The server backlog value is an OS-level hint, not a portable guarantee of an exact pending-connection count. Validate overload behavior on Android devices and different network stacks.
+
+
+## Concurrent TLS rejection test stabilization (2026-12-12, Build #377)
+- [x] Removed the timing-sensitive assertion that required the server thread to observe a specific TLS rejection signal within two seconds. The authoritative client-side pinning assertion verifies that the wrong-fingerprint peer cannot complete TLS; the trusted peer must still complete its transfer and pass SHA-256 verification.
+- [x] Build #377 (commit `849b6fd606764b53eaa81489fdffae4d34ebe5e7`) passed all CI steps: unit tests, Debug APK build, APK artifact upload, Source ZIP packaging and upload.
+- [x] The concurrent TLS loopback tests now cover two pinned peers transferring distinct verified payloads, cancellation isolation, and a simultaneous wrong-fingerprint peer that is rejected without interrupting the trusted sender.
+- [ ] Physical Android 13 / AndroidKeyStore and two-device LAN acceptance remain pending; these cannot be established by JVM loopback CI.
