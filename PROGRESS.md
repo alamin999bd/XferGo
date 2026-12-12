@@ -146,3 +146,10 @@ No keystore, private key or password is committed to the repository. Do not repl
 - [x] Build #363 verified the progress documentation update; all CI steps passed.
 - [x] Added `shutdownBetweenAdmissionAndWorkerSchedulingClosesSocketAndReleasesCapacity()` to cover shutdown in the admission-to-scheduling race. Build #364 (commit `dc87310e844d598f4e20361ff74688e6c14befb9`) passed all unit tests, Debug APK build/upload and Source ZIP packaging/upload.
 - [ ] Review remaining production lifecycle edge cases and run the full CI suite after any fixes.
+
+## Concurrent TLS transfer integration update (2026-12-12)
+- [x] Extended the concurrent two-peer loopback test to use the production accepted-socket dispatcher; both pinned TLS peers pass transfer admission, receiver approval, independent payload receipt and SHA-256 checks.
+- [x] Extended the cancellation-isolation test to use the production dispatcher; cancelling one admitted session leaves the second TLS sender able to complete and verify its payload.
+- [x] Build #367 (commit `de7514e3cff05696c71f99316b34fa60e91e4267`) passed all unit tests, Debug APK build/upload and Source ZIP packaging/upload.
+- [ ] Add a concurrent wrong-fingerprint peer rejection/isolation test and continue reviewing production receiver lifecycle edge cases.
+- [ ] These remain JVM loopback tests with ephemeral test certificates. They do not verify AndroidKeyStore identity creation, the full production LocalTransferEngine receiver loop, or two physical Android devices.
