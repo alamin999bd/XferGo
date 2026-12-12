@@ -33,6 +33,8 @@ A successful CI run is not evidence that two devices can transfer files successf
 
 ## B. Single-device checks (Samsung Galaxy M12, Android 13)
 
+Latest artifact verification: Build #381 completed all Unit Tests, Debug APK build/upload, and Source ZIP package/upload steps successfully. GitHub reports non-expired `XferGo-debug` and `XferGo-source` artifacts for that run. Artifact contents have not been downloaded and independently inspected in this session.
+
 - [ ] Install APK and launch without a crash.
 - [ ] Home screen navigation opens Send, Receive, Received Files and History.
 - [ ] Android document picker can select multiple file types.
@@ -93,11 +95,11 @@ Do not call the app production-ready until the real-device tests above have been
 - [x] Each sender receives an independent approval decision and progress state (JVM registry tests + Receive UI wiring).
 - [x] Cancelling one session closes only its owned socket and approval gate (registry isolation tests).
 - [x] JVM production-dispatcher loopback test: a wrong-fingerprint TLS peer is rejected while the trusted peer completes and verifies its payload (Build #377); physical-device confirmation remains pending.
-- [ ] Shared PIN rate limiting cannot be bypassed by parallel connection attempts.
-- [ ] The single-use QR nonce remains single-use under concurrent attempts; refreshing the QR creates a new pairing session.
+- [x] Shared PIN rate limiting cannot be bypassed by parallel connection attempts (20 parallel wrong-PIN attempts serialize into one shared five-attempt/60-second lockout; Build #345).
+- [x] The single-use QR nonce remains single-use under concurrent attempts; exactly one of two simultaneous valid attempts is admitted (Build #346). Refreshing QR creates a new pairing session in receiver setup; physical camera/refresh UX still pending.
 - [x] Receiver shutdown closes registered sessions and shuts down workers (registry tests; Android runtime test pending).
 - [x] Two concurrent TLS-pinned loopback senders transfer distinct payloads through the production accepted-socket dispatcher; both payloads pass SHA-256 verification (Build #377).
-- [ ] Existing resume, legacy fallback, TLS pinning and storage preflight tests remain green.
+- [x] Existing resume, legacy fallback, TLS pinning and transfer-admission tests pass in the latest successful CI run (#381). Storage preflight is implemented before payload acceptance and rechecked for resumed bytes; its real-device low-storage behavior remains pending.
 
 
 ## D. Concurrent receiver security checks (2026-12-12)
