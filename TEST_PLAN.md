@@ -33,7 +33,7 @@ A successful CI run is not evidence that two devices can transfer files successf
 
 ## B. Single-device checks (Samsung Galaxy M12, Android 13)
 
-Latest artifact verification: Build #381 completed all Unit Tests, Debug APK build/upload, and Source ZIP package/upload steps successfully. GitHub reports non-expired `XferGo-debug` and `XferGo-source` artifacts for that run. Artifact contents have not been downloaded and independently inspected in this session.
+Latest artifact verification: Build #382 completed all Unit Tests, Debug APK build/upload, and Source ZIP package/upload steps successfully. GitHub reports non-expired `XferGo-debug` and `XferGo-source` artifacts for that run. Artifact contents have not been downloaded and independently inspected in this session.
 
 - [ ] Install APK and launch without a crash.
 - [ ] Home screen navigation opens Send, Receive, Received Files and History.
