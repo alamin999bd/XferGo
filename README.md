@@ -14,7 +14,8 @@ XferGo is an Android-first file-sharing app built around offline, phone-to-phone
 - Show transfer progress, speed and estimated time remaining.
 - Cancel, pause and resume an active send; retry a failed/cancelled send from the beginning.
 - Build a send group of up to 10 receivers by scanning or entering each receiver's pairing details; the app sends to them sequentially, not simultaneously.
-- Cancel an incoming transfer while keeping the receiver available.
+- Receive up to two concurrent sender sessions with independent approval, progress and cancellation; reject additional sessions when capacity is full.
+- Persist transfer history and durable resume checkpoints, verify resumed/completed content with SHA-256, and clean up stale partial files.
 - Browse, open, share, export and delete received files; view received-file storage usage and device space available.
 - Keep a local transfer history.
 - Switch between dark and light themes; the choice is saved on the device.
@@ -26,12 +27,12 @@ The LAN transfer path does not require internet, a cloud account, an API key or 
 ## Current limitations
 
 - Online/remote transfer over different networks is not implemented yet. It needs a signaling approach and possibly relay infrastructure; those services may have usage limits or costs.
-- The receiver handles one sender at a time (sequentially).
-- Retry restarts the selected files from the beginning; byte-offset resume after a broken connection is not implemented.
+- The receiver supports up to two active sender sessions concurrently; additional connections are rejected when capacity is full.
+- Durable byte-offset resume is implemented for saved sender sessions and receiver checkpoints; physical-device interruption/restart interoperability still needs validation.
 - Group sending to multiple receivers simultaneously is not implemented.
 - Received files are stored in XferGo's app-specific external storage. Use the Received Files screen's Export action to copy them to a public folder.
-- Some non-ASCII filename characters are currently replaced during receive-side filename sanitization.
-- Actual two-device behavior, QR camera scanning, NSD discovery, hotspot compatibility, TLS mismatch handling and Android 13 file operations still need physical-device testing.
+- Received filenames are normalized and sanitized; unsupported path/control characters are removed or replaced to keep files inside the receive directory.
+- AndroidKeyStore identity creation, QR camera scanning, NSD discovery, hotspot compatibility, Android 13 file operations, real transfer throughput, background behavior and all two-device interoperability (including durable resume and concurrent senders) still need physical-device testing. JVM loopback tests use ephemeral test certificates and do not replace these checks.
 
 ## Build
 
