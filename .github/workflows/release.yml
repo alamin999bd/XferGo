@@ -36,6 +36,9 @@ jobs:
         shell: bash
         run: |
           printf '%s' "$XFERGO_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/xfergo-release.keystore"
+          test -s "$RUNNER_TEMP/xfergo-release.keystore"
+          keytool -list -keystore "$RUNNER_TEMP/xfergo-release.keystore" \
+            -storepass "$XFERGO_KEYSTORE_PASSWORD" -alias "$XFERGO_KEY_ALIAS" >/dev/null
           echo "XFERGO_KEYSTORE_PATH=$RUNNER_TEMP/xfergo-release.keystore" >> "$GITHUB_ENV"
       - name: Build signed Release APK
         run: gradle assembleRelease
