@@ -243,4 +243,35 @@ class ReceiverSessionDispatcherTest {
         }
     }
 
+
+    @Test
+    fun receiverTaskStopClosesListenerActiveSocketAndWorkerPoolIdempotently() {
+        val listener = javax.net.ssl.SSLServerSocketFactory.getDefault()
+            .createServerSocket(0, 1, InetAddress.getByName("127.0.0.1")) as javax.net.ssl.SSLServerSocket
+        val registry = ReceiverSessionRegistry()
+        val workers = Executors.newFixedThreadPool(2)
+        val client = Socket("127.0.0.1", listener.localPort)
+        val accepted = listener.accept() as javax.net.ssl.SSLSocket
+        val session = registry.open("active-stop-session")!!
+        session.attachSocket(accepted)
+        val receiverTask = LocalTransferEngine.ReceiverTask(listener, registry, workers)
+
+        try {
+            assertEquals(1, registry.activeCount())
+            receiverTask.stop()
+            receiverTask.stop()
+
+            assertTrue("Stopping receiver must close the listening socket", listener.isClosed)
+            assertTrue("Stopping receiver must close every active peer socket", accepted.isClosed)
+            assertEquals("Stopping receiver must release all active sessions", 0, registry.activeCount())
+            assertTrue("Stopping receiver must shut down its worker pool", workers.isShutdown)
+            assertNull("A stopped receiver registry must reject new sessions", registry.open())
+        } finally {
+            runCatching { client.close() }
+            runCatching { accepted.close() }
+            runCatching { listener.close() }
+            receiverTask.stop()
+        }
+    }
+
 }
