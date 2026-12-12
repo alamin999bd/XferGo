@@ -18,6 +18,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.Executors
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.RejectedExecutionException
 import java.security.MessageDigest
 
 internal fun isAbandonedReceivePartialExpired(
@@ -81,36 +84,26 @@ object LocalTransferEngine {
         }
     }
 
-    class ReceiverTask internal constructor(private val listener: SSLServerSocket) {
-        private val activeSocket = AtomicReference<SSLSocket?>(null)
-        private val activeApproval = AtomicReference<((Boolean) -> Unit)?>(null)
-        private val currentCancelled = AtomicBoolean(false)
-
-        fun cancelCurrentTransfer() {
-            currentCancelled.set(true)
-            activeApproval.getAndSet(null)?.invoke(false)
-            runCatching { activeSocket.get()?.close() }
-        }
-
+    class ReceiverTask internal constructor(
+        private val listener: SSLServerSocket,
+        private val registry: ReceiverSessionRegistry,
+        private val workers: ExecutorService
+    ) {
+        fun cancelSession(sessionId: String): Boolean = registry.find(sessionId)?.cancel() ?: false
         fun stop() {
-            cancelCurrentTransfer()
             runCatching { listener.close() }
+            registry.close()
+            workers.shutdownNow()
         }
-
-        internal fun attach(socket: SSLSocket) { activeSocket.set(socket) }
-        internal fun detach(socket: SSLSocket) { activeSocket.compareAndSet(socket, null) }
-        internal fun setApproval(action: ((Boolean) -> Unit)?) { activeApproval.set(action) }
-        internal fun wasCancelled(): Boolean = currentCancelled.getAndSet(false)
-        internal fun clearCancellation() { currentCancelled.set(false) }
     }
 
     fun startReceiver(
         context: Context,
         pin: String,
-        onRequest: (List<IncomingFile>, (Boolean) -> Unit) -> Unit,
-        onComplete: (List<File>) -> Unit,
+        onRequest: (String, List<IncomingFile>, (Boolean) -> Unit) -> Unit,
+        onComplete: (String, List<File>) -> Unit,
         onError: (String) -> Unit,
-        onReceiveProgress: (String, Long, Long, Long, Long, Long, Long) -> Unit = { _, _, _, _, _, _, _ -> },
+        onReceiveProgress: (String, String, Long, Long, Long, Long, Long, Long) -> Unit = { _, _, _, _, _, _, _, _ -> },
         port: Int = DEFAULT_PORT,
         expectedQrNonce: String? = null,
         expectedQrExpiryEpochSeconds: Long? = null
@@ -121,35 +114,43 @@ object LocalTransferEngine {
         val pinAttemptLimiter = TransferAdmission.PinAttemptLimiter()
         cleanupAbandonedReceiveFiles(context.applicationContext)
         val server = TlsIdentity.serverContext(context).serverSocketFactory.createServerSocket(port) as SSLServerSocket
-        val receiverTask = ReceiverTask(server)
+        val registry = ReceiverSessionRegistry()
+        val workers = Executors.newFixedThreadPool(ReceiverSessionCapacity.DEFAULT_MAX_CONCURRENT) { runnable ->
+            Thread(runnable, "XferGo-Receive-Session").apply { isDaemon = true }
+        }
+        val receiverTask = ReceiverTask(server, registry, workers)
         Thread {
             server.use { listener ->
                 while (!listener.isClosed) {
                     val accepted = try {
                         listener.accept() as SSLSocket
                     } catch (e: Exception) {
-                        if (!listener.isClosed) {
-                            onError("LISTENER_STOPPED: ${e.message ?: "Could not accept connections"}")
-                        }
+                        if (!listener.isClosed) onError("LISTENER_STOPPED: ${e.message ?: "Could not accept connections"}")
                         break
                     }
-                    receiverTask.attach(accepted)
-                    accepted.use { socket ->
-                        try {
-                            socket.soTimeout = 60_000
-                            socket.startHandshake()
-                            receiveOne(context.applicationContext, socket, pin, onRequest, onComplete, onReceiveProgress, expectedQrNonce, expectedQrExpiryEpochSeconds, qrNonceConsumed, pinAttemptLimiter, receiverTask)
-                            receiverTask.clearCancellation()
-                        } catch (e: Exception) {
-                            if (!listener.isClosed && !receiverTask.wasCancelled()) {
-                                onError("Connection failed: ${e.message ?: "Receive failed"}. Receiver is still listening.")
-                            } else {
-                                receiverTask.wasCancelled()
+                    val session = registry.open()
+                    if (session == null) {
+                        runCatching { accepted.close() }
+                        continue
+                    }
+                    session.attachSocket(accepted)
+                    try {
+                        workers.execute {
+                            accepted.use { socket ->
+                                try {
+                                    socket.soTimeout = 60_000
+                                    socket.startHandshake()
+                                    receiveOne(context.applicationContext, socket, pin, onRequest, onComplete, onReceiveProgress, expectedQrNonce, expectedQrExpiryEpochSeconds, qrNonceConsumed, pinAttemptLimiter, session)
+                                } catch (e: Exception) {
+                                    if (!listener.isClosed && !session.isCancelled()) onError("Connection failed: ${e.message ?: "Receive failed"}. Receiver is still listening.")
+                                } finally {
+                                    registry.finish(session.id)
+                                }
                             }
-                        } finally {
-                            receiverTask.setApproval(null)
-                            receiverTask.detach(socket)
                         }
+                    } catch (_: RejectedExecutionException) {
+                        registry.finish(session.id)
+                        runCatching { accepted.close() }
                     }
                 }
             }
@@ -161,14 +162,14 @@ object LocalTransferEngine {
         context: Context,
         socket: Socket,
         expectedPin: String,
-        onRequest: (List<IncomingFile>, (Boolean) -> Unit) -> Unit,
-        onComplete: (List<File>) -> Unit,
-        onReceiveProgress: (String, Long, Long, Long, Long, Long, Long) -> Unit,
+        onRequest: (String, List<IncomingFile>, (Boolean) -> Unit) -> Unit,
+        onComplete: (String, List<File>) -> Unit,
+        onReceiveProgress: (String, String, Long, Long, Long, Long, Long, Long) -> Unit,
         expectedQrNonce: String?,
         expectedQrExpiryEpochSeconds: Long?,
         qrNonceConsumed: AtomicBoolean,
         pinAttemptLimiter: TransferAdmission.PinAttemptLimiter,
-        receiverTask: ReceiverTask
+        session: ReceiverSessionRegistry.Session
     ) {
         val input = DataInputStream(BufferedInputStream(socket.getInputStream()))
         val output = DataOutputStream(BufferedOutputStream(socket.getOutputStream()))
@@ -197,17 +198,9 @@ object LocalTransferEngine {
         }
 
         var receiverApprovalAccepted = false
-        val approval = ReceiverApprovalGate()
-        receiverTask.setApproval { accepted -> approval.approve(accepted) }
-        try {
-            onRequest(entries) { accepted -> approval.approve(accepted) }
-            val accepted = approval.await(60, TimeUnit.SECONDS)
-            receiverTask.setApproval(null)
-            // Keep the decision local for the storage/acceptance preflight below.
-            receiverApprovalAccepted = accepted
-        } finally {
-            receiverTask.setApproval(null)
-        }
+        val approval = session.approval
+        onRequest(session.id, entries) { accepted -> session.approve(accepted) }
+        receiverApprovalAccepted = approval.await(60, TimeUnit.SECONDS)
 
         // Check storage before accepting payload bytes so a low-storage device does not
         // receive a partial file and waste the sender's time/data.
@@ -350,7 +343,7 @@ object LocalTransferEngine {
                         val etaSeconds = if (speedBytesPerSecond > 0L) {
                             remainingBytes / speedBytesPerSecond + if (remainingBytes % speedBytesPerSecond > 0L) 1L else 0L
                         } else 0L
-                        onReceiveProgress(entry.name, fileReceived, entry.size, totalReceived, totalBytes, speedBytesPerSecond, etaSeconds)
+                        onReceiveProgress(session.id, entry.name, fileReceived, entry.size, totalReceived, totalBytes, speedBytesPerSecond, etaSeconds)
                     }
                 } else {
                     java.io.FileOutputStream(temporaryFile).use { rawOut ->
@@ -370,7 +363,7 @@ object LocalTransferEngine {
                                 val etaSeconds = if (speedBytesPerSecond > 0L) {
                                     remainingBytes / speedBytesPerSecond + if (remainingBytes % speedBytesPerSecond > 0L) 1L else 0L
                                 } else 0L
-                                onReceiveProgress(entry.name, fileReceived, entry.size, totalReceived, totalBytes, speedBytesPerSecond, etaSeconds)
+                                onReceiveProgress(session.id, entry.name, fileReceived, entry.size, totalReceived, totalBytes, speedBytesPerSecond, etaSeconds)
                             }
                             fileOut.flush()
                             rawOut.fd.sync()
@@ -403,7 +396,7 @@ object LocalTransferEngine {
                 throw e
             }
         }
-        onComplete(saved)
+        onComplete(session.id, saved)
     }
 
     fun sendFiles(
