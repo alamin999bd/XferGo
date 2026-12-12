@@ -635,45 +635,41 @@ class TlsPinningSocketIntegrationTest {
             try {
                 repeat(2) {
                     val socket = listener.accept() as SSLSocket
-                    val session = registry.open() ?: error("Concurrent session capacity exhausted")
-                    session.attachSocket(socket)
-                    accepted.countDown()
-                    workers.execute {
-                        socket.use { peer ->
-                            try {
-                                peer.soTimeout = 15_000
-                                peer.startHandshake()
-                                val input = DataInputStream(BufferedInputStream(peer.inputStream))
-                                val output = DataOutputStream(BufferedOutputStream(peer.outputStream))
-                                val header = TransferAdmission.authenticate(
-                                    input, output, "123456",
-                                    TransferAdmission.PinAttemptLimiter(),
-                                    null, null, AtomicBoolean(false), 100
-                                )
-                                check(header.fileCount == 1)
-                                val name = input.readUTF()
-                                val size = input.readLong()
-                                check(name in setOf("peer-a.bin", "peer-b.bin"))
-                                check(size in 1..1_000_000)
-                                val approval = ReceiverApprovalGate()
-                                approval.approve(true)
-                                output.writeBoolean(approval.await(2, java.util.concurrent.TimeUnit.SECONDS))
-                                output.flush()
-                                val payload = ByteArray(size.toInt())
-                                input.readFully(payload)
-                                val senderDigest = ByteArray(32)
-                                input.readFully(senderDigest)
-                                val actual = java.security.MessageDigest.getInstance("SHA-256").digest(payload)
-                                check(java.security.MessageDigest.isEqual(senderDigest, actual))
-                                check(received.putIfAbsent(name, payload) == null)
-                            } catch (error: Throwable) {
-                                if (!session.isCancelled()) failure.compareAndSet(null, error)
-                            } finally {
-                                registry.finish(session.id)
-                                finished.countDown()
-                            }
+                    val dispatched = dispatchAcceptedReceiverSocket(socket, registry, workers) { peer, session ->
+                        try {
+                            peer.soTimeout = 15_000
+                            peer.startHandshake()
+                            val input = DataInputStream(BufferedInputStream(peer.inputStream))
+                            val output = DataOutputStream(BufferedOutputStream(peer.outputStream))
+                            val header = TransferAdmission.authenticate(
+                                input, output, "123456",
+                                TransferAdmission.PinAttemptLimiter(),
+                                null, null, AtomicBoolean(false), 100
+                            )
+                            check(header.fileCount == 1)
+                            val name = input.readUTF()
+                            val size = input.readLong()
+                            check(name in setOf("peer-a.bin", "peer-b.bin"))
+                            check(size in 1..1_000_000)
+                            val approval = ReceiverApprovalGate()
+                            approval.approve(true)
+                            output.writeBoolean(approval.await(2, java.util.concurrent.TimeUnit.SECONDS))
+                            output.flush()
+                            val payload = ByteArray(size.toInt())
+                            input.readFully(payload)
+                            val senderDigest = ByteArray(32)
+                            input.readFully(senderDigest)
+                            val actual = java.security.MessageDigest.getInstance("SHA-256").digest(payload)
+                            check(java.security.MessageDigest.isEqual(senderDigest, actual))
+                            check(received.putIfAbsent(name, payload) == null)
+                        } catch (error: Throwable) {
+                            if (!session.isCancelled()) failure.compareAndSet(null, error)
+                        } finally {
+                            finished.countDown()
                         }
                     }
+                    check(dispatched) { "Concurrent session capacity exhausted or worker rejected" }
+                    accepted.countDown()
                 }
             } catch (error: Throwable) {
                 failure.compareAndSet(null, error)
@@ -751,49 +747,45 @@ class TlsPinningSocketIntegrationTest {
             try {
                 repeat(2) {
                     val socket = listener.accept() as SSLSocket
-                    val session = registry.open() ?: error("Concurrent session capacity exhausted")
-                    session.attachSocket(socket)
-                    workers.execute {
-                        socket.use { peer ->
-                            try {
-                                peer.soTimeout = 15_000
-                                peer.startHandshake()
-                                val input = DataInputStream(BufferedInputStream(peer.inputStream))
-                                val output = DataOutputStream(BufferedOutputStream(peer.outputStream))
-                                val header = TransferAdmission.authenticate(
-                                    input, output, "123456",
-                                    TransferAdmission.PinAttemptLimiter(),
-                                    null, null, AtomicBoolean(false), 100
-                                )
-                                check(header.fileCount == 1)
-                                val name = input.readUTF()
-                                val size = input.readLong()
-                                check(name in setOf("cancel-me.bin", "keep-going.bin"))
-                                check(size == 128_000L)
-                                sessions[name] = session
-                                val approval = ReceiverApprovalGate()
-                                approval.approve(true)
-                                output.writeBoolean(approval.await(2, java.util.concurrent.TimeUnit.SECONDS))
-                                output.flush()
-                                ready.countDown()
-                                val payload = ByteArray(size.toInt())
-                                input.readFully(payload)
-                                val digest = ByteArray(32)
-                                input.readFully(digest)
-                                val actual = java.security.MessageDigest.getInstance("SHA-256").digest(payload)
-                                check(java.security.MessageDigest.isEqual(digest, actual))
-                                if (name == "keep-going.bin") received.set(payload)
-                                output.writeByte(0x5A)
-                                output.flush()
-                            } catch (error: Throwable) {
-                                if (!session.isCancelled()) failure.compareAndSet(null, error)
-                                ready.countDown()
-                            } finally {
-                                registry.finish(session.id)
-                                finished.countDown()
-                            }
+                    val dispatched = dispatchAcceptedReceiverSocket(socket, registry, workers) { peer, session ->
+                        try {
+                            peer.soTimeout = 15_000
+                            peer.startHandshake()
+                            val input = DataInputStream(BufferedInputStream(peer.inputStream))
+                            val output = DataOutputStream(BufferedOutputStream(peer.outputStream))
+                            val header = TransferAdmission.authenticate(
+                                input, output, "123456",
+                                TransferAdmission.PinAttemptLimiter(),
+                                null, null, AtomicBoolean(false), 100
+                            )
+                            check(header.fileCount == 1)
+                            val name = input.readUTF()
+                            val size = input.readLong()
+                            check(name in setOf("cancel-me.bin", "keep-going.bin"))
+                            check(size == 128_000L)
+                            sessions[name] = session
+                            val approval = ReceiverApprovalGate()
+                            approval.approve(true)
+                            output.writeBoolean(approval.await(2, java.util.concurrent.TimeUnit.SECONDS))
+                            output.flush()
+                            ready.countDown()
+                            val payload = ByteArray(size.toInt())
+                            input.readFully(payload)
+                            val digest = ByteArray(32)
+                            input.readFully(digest)
+                            val actual = java.security.MessageDigest.getInstance("SHA-256").digest(payload)
+                            check(java.security.MessageDigest.isEqual(digest, actual))
+                            if (name == "keep-going.bin") received.set(payload)
+                            output.writeByte(0x5A)
+                            output.flush()
+                        } catch (error: Throwable) {
+                            if (!session.isCancelled()) failure.compareAndSet(null, error)
+                            ready.countDown()
+                        } finally {
+                            finished.countDown()
                         }
                     }
+                    check(dispatched) { "Concurrent session capacity exhausted or worker rejected" }
                 }
             } catch (error: Throwable) {
                 failure.compareAndSet(null, error)
