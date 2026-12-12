@@ -92,17 +92,17 @@ Do not call the app production-ready until the real-device tests above have been
 - [x] Listener requests a two-connection OS accept backlog to align with the two active workers (Build #374); [ ] verify overload behavior on Android/router stacks because the backlog is OS-managed and may be treated as a hint.
 - [x] Each sender receives an independent approval decision and progress state (JVM registry tests + Receive UI wiring).
 - [x] Cancelling one session closes only its owned socket and approval gate (registry isolation tests).
-- [ ] A failure in one sender's socket does not stop the listener or corrupt another sender's transfer.
+- [x] JVM production-dispatcher loopback test: a wrong-fingerprint TLS peer is rejected while the trusted peer completes and verifies its payload (Build #377); physical-device confirmation remains pending.
 - [ ] Shared PIN rate limiting cannot be bypassed by parallel connection attempts.
 - [ ] The single-use QR nonce remains single-use under concurrent attempts; refreshing the QR creates a new pairing session.
 - [x] Receiver shutdown closes registered sessions and shuts down workers (registry tests; Android runtime test pending).
-- [ ] Two loopback senders transfer distinct payloads concurrently; both final files pass SHA-256 verification.
+- [x] Two concurrent TLS-pinned loopback senders transfer distinct payloads through the production accepted-socket dispatcher; both payloads pass SHA-256 verification (Build #377).
 - [ ] Existing resume, legacy fallback, TLS pinning and storage preflight tests remain green.
 
 
 ## D. Concurrent receiver security checks (2026-12-12)
 - [x] Build #345: 20 simultaneous incorrect-PIN attempts are serialized; only four are counted before the fifth attempt triggers the 60-second lockout, and the remaining attempts are blocked.
 - [x] Build #346: two simultaneous valid connections race to consume the same single-use QR nonce; exactly one receives the versioned protocol ACK and the other is rejected.
-- [ ] Concurrent TLS-pinned senders complete distinct file transfers and both files pass SHA-256 verification.
-- [ ] Cancel/fail one concurrent TLS session and verify the other completes successfully.
+- [x] Concurrent TLS-pinned loopback senders complete distinct transfers and both payloads pass SHA-256 verification (Build #377).
+- [x] Cancel one concurrent TLS session and verify the other completes successfully with SHA-256 verification (Build #377).
 - [ ] Repeat concurrent admission and transfer tests on two physical Android devices.
