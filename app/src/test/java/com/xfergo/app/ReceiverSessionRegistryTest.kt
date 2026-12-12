@@ -115,4 +115,59 @@ class ReceiverSessionRegistryTest {
         assertEquals(2, registry.activeCount())
         registry.close()
     }
+
+    @Test
+    fun concurrentCancelAndSocketAttachAlwaysClosesTheSocket() {
+        repeat(500) { index ->
+            val registry = ReceiverSessionRegistry()
+            val session = registry.open("race-$index")!!
+            val socket = TrackingCloseable()
+            val start = CountDownLatch(1)
+            val attach = Thread {
+                start.await()
+                session.attachSocket(socket)
+            }
+            val cancel = Thread {
+                start.await()
+                session.cancel()
+            }
+            attach.start()
+            cancel.start()
+            start.countDown()
+            attach.join(2_000)
+            cancel.join(2_000)
+            assertFalse("Socket attach thread should finish", attach.isAlive)
+            assertFalse("Cancellation thread should finish", cancel.isAlive)
+            assertTrue("A socket attached during cancellation must be closed", socket.closed)
+            registry.finish(session.id)
+            registry.close()
+        }
+    }
+
+    @Test
+    fun concurrentOpenAndShutdownNeverLeavesAnActiveSession() {
+        repeat(100) { round ->
+            val registry = ReceiverSessionRegistry()
+            val ready = CountDownLatch(8)
+            val start = CountDownLatch(1)
+            val opened = java.util.Collections.synchronizedList(
+                mutableListOf<ReceiverSessionRegistry.Session>()
+            )
+            val threads = List(8) { index ->
+                Thread {
+                    ready.countDown()
+                    start.await()
+                    registry.open("shutdown-$round-$index")?.let { opened += it }
+                }.apply { start() }
+            }
+            assertTrue(ready.await(2, TimeUnit.SECONDS))
+            start.countDown()
+            registry.close()
+            threads.forEach { it.join(2_000) }
+            assertTrue("All open attempts should finish", threads.none { it.isAlive })
+            assertEquals("Shutdown must release every registered session", 0, registry.activeCount())
+            assertTrue("Any session returned during shutdown must already be cancelled", opened.all { it.isCancelled() })
+            assertNull("Closed registry must reject new sessions", registry.open())
+        }
+    }
 }
