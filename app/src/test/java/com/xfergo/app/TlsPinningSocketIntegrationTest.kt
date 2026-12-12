@@ -783,6 +783,8 @@ class TlsPinningSocketIntegrationTest {
                                 val actual = java.security.MessageDigest.getInstance("SHA-256").digest(payload)
                                 check(java.security.MessageDigest.isEqual(digest, actual))
                                 if (name == "keep-going.bin") received.set(payload)
+                                output.writeByte(0x5A)
+                                output.flush()
                             } catch (error: Throwable) {
                                 if (!session.isCancelled()) failure.compareAndSet(null, error)
                                 ready.countDown()
@@ -827,6 +829,7 @@ class TlsPinningSocketIntegrationTest {
                                 output.write(payload)
                                 output.write(java.security.MessageDigest.getInstance("SHA-256").digest(payload))
                                 output.flush()
+                                check(input.readUnsignedByte() == 0x5A)
                                 true
                             } catch (io: java.io.IOException) {
                                 if (name == "cancel-me.bin") false else throw io
