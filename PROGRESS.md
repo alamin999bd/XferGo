@@ -118,3 +118,13 @@ No keystore, private key or password is committed to the repository. Do not repl
 1. Foundation and UI — prototype completed.
 2. LAN transfer, security and supporting features — implemented with remaining gaps listed above.
 3. Final bug fixing, real-device testing, signed Release APK and Source ZIP.
+
+
+## Multi-receiver implementation update (2026-12-12)
+- [x] Replaced sequential accept-loop handling with a fixed two-worker receiver executor and a hard limit of two active sessions; excess connections are closed while the listener remains available.
+- [x] Added per-session IDs, sockets, approval gates, cancellation and cleanup. Receiver shutdown closes active sessions and stops workers.
+- [x] Receive UI now queues separate incoming approval requests and displays independent progress cards with per-session Cancel controls.
+- [x] Error/completion/progress callbacks carry session IDs so one session's UI state can be cleared without removing another session.
+- [x] Added JVM tests for capacity bounds, parallel admission, independent approval/cancellation, socket isolation, shutdown, late socket attachment and duplicate IDs.
+- [x] Build #339 (commit `22ab935c1875214559886e44649e2565fba78522`) passed every CI step: unit tests, Debug APK build/upload, Source ZIP packaging/upload.
+- [ ] Two-sender end-to-end socket transfer and physical-device performance remain unverified. Current QR nonce remains single-use; refresh QR between senders.
