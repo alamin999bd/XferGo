@@ -86,15 +86,15 @@ Both devices must be on the same Wi-Fi network or one phone's hotspot.
 
 Do not call the app production-ready until the real-device tests above have been completed and all failures have been fixed. Record device models, Android versions, file types/sizes and results in PROGRESS.md.
 
-## F. Concurrent receiving (planned; not implemented yet)
+## F. Concurrent receiving (implemented; end-to-end checks pending)
 
-- [ ] No more than two active payload sessions run concurrently.
+- [x] Receiver admission is capped at two active sessions using a fixed two-worker executor; third connection is rejected without stopping listener (code + registry/capacity tests; full network test pending).
 - [ ] Pending connection queue has a strict upper bound; excess peers are closed cleanly without stopping the listener.
-- [ ] Each sender receives an independent approval decision and progress state.
-- [ ] Declining or cancelling one sender does not interrupt another sender.
+- [x] Each sender receives an independent approval decision and progress state (JVM registry tests + Receive UI wiring).
+- [x] Cancelling one session closes only its owned socket and approval gate (registry isolation tests).
 - [ ] A failure in one sender's socket does not stop the listener or corrupt another sender's transfer.
 - [ ] Shared PIN rate limiting cannot be bypassed by parallel connection attempts.
 - [ ] The single-use QR nonce remains single-use under concurrent attempts; refreshing the QR creates a new pairing session.
-- [ ] Receiver shutdown cancels all active sessions and closes queued sockets.
+- [x] Receiver shutdown closes registered sessions and shuts down workers (registry tests; Android runtime test pending).
 - [ ] Two loopback senders transfer distinct payloads concurrently; both final files pass SHA-256 verification.
 - [ ] Existing resume, legacy fallback, TLS pinning and storage preflight tests remain green.
