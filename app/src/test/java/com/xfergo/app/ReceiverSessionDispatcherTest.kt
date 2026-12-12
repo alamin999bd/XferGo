@@ -52,10 +52,12 @@ class ReceiverSessionDispatcherTest {
             first.soTimeout = 3_000
             second.soTimeout = 3_000
             assertTrue("Both production-dispatched sessions should start", entered.await(3, TimeUnit.SECONDS))
-            val firstSession = sessionsByClientPort[first.localPort]
-                ?: fail("First client session was not registered")
-            val secondSession = sessionsByClientPort[second.localPort]
-                ?: fail("Second client session was not registered")
+            val firstSession = requireNotNull(sessionsByClientPort[first.localPort]) {
+                "First client session was not registered"
+            }
+            val secondSession = requireNotNull(sessionsByClientPort[second.localPort]) {
+                "Second client session was not registered"
+            }
             assertNotEquals("Each accepted socket must own a separate session", firstSession.id, secondSession.id)
 
             assertTrue("First transfer should cancel", firstSession.cancel())
