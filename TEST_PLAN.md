@@ -85,3 +85,16 @@ Both devices must be on the same Wi-Fi network or one phone's hotspot.
 ## E. Release acceptance
 
 Do not call the app production-ready until the real-device tests above have been completed and all failures have been fixed. Record device models, Android versions, file types/sizes and results in PROGRESS.md.
+
+## F. Concurrent receiving (planned; not implemented yet)
+
+- [ ] No more than two active payload sessions run concurrently.
+- [ ] Pending connection queue has a strict upper bound; excess peers are closed cleanly without stopping the listener.
+- [ ] Each sender receives an independent approval decision and progress state.
+- [ ] Declining or cancelling one sender does not interrupt another sender.
+- [ ] A failure in one sender's socket does not stop the listener or corrupt another sender's transfer.
+- [ ] Shared PIN rate limiting cannot be bypassed by parallel connection attempts.
+- [ ] The single-use QR nonce remains single-use under concurrent attempts; refreshing the QR creates a new pairing session.
+- [ ] Receiver shutdown cancels all active sessions and closes queued sockets.
+- [ ] Two loopback senders transfer distinct payloads concurrently; both final files pass SHA-256 verification.
+- [ ] Existing resume, legacy fallback, TLS pinning and storage preflight tests remain green.
