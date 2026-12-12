@@ -829,8 +829,14 @@ class TlsPinningSocketIntegrationTest {
                                 output.write(payload)
                                 output.write(java.security.MessageDigest.getInstance("SHA-256").digest(payload))
                                 output.flush()
-                                check(input.readUnsignedByte() == 0x5A)
-                                true
+                                val completionAck = runCatching { input.readUnsignedByte() }.getOrNull()
+                                if (completionAck == 0x5A) {
+                                    true
+                                } else if (name == "cancel-me.bin") {
+                                    false
+                                } else {
+                                    error("Unaffected sender did not receive the verified completion ACK")
+                                }
                             } catch (io: java.io.IOException) {
                                 if (name == "cancel-me.bin") false else throw io
                             }
