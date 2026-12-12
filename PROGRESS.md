@@ -161,3 +161,10 @@ No keystore, private key or password is committed to the repository. Do not repl
 - [x] The concurrent TLS test suite now passes in CI, covering two independently pinned peers, cancellation isolation, and a simultaneous wrong-fingerprint peer rejection without interrupting the trusted sender.
 - [x] The receiver lifecycle suite, including concurrent stop calls and shutdown between admission and worker scheduling, is included in the successful Build #372 test run.
 - [ ] Continue reviewing production receiver lifecycle and UI cleanup edge cases. Physical AndroidKeyStore and two-device tests remain pending.
+
+
+## Receiver pending-connection bound (2026-12-12, Build #374)
+- [x] TLS listener now creates its server socket with an explicit backlog of two pending connections, matching the two active receiver workers; excess queued peers are subject to OS backlog handling instead of an unbounded default.
+- [x] Build #374 (commit `ea7cff6deca41aa7f6548c1be60d9d64e9b48f0e`) passed all unit tests, Debug APK build, APK artifact upload, Source ZIP packaging and upload.
+- [x] Build #373 was an older overlapping documentation-only commit run that still contained the earlier flaky TLS test and failed that test; the later code commit Build #374 passed the corrected suite. Do not treat #373 as the current main-branch result.
+- [ ] The server backlog value is an OS-level hint, not a portable guarantee of an exact pending-connection count. Validate overload behavior on Android devices and different network stacks.
