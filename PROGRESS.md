@@ -153,3 +153,11 @@ No keystore, private key or password is committed to the repository. Do not repl
 - [x] Build #367 (commit `de7514e3cff05696c71f99316b34fa60e91e4267`) passed all unit tests, Debug APK build/upload and Source ZIP packaging/upload.
 - [ ] Add a concurrent wrong-fingerprint peer rejection/isolation test and continue reviewing production receiver lifecycle edge cases.
 - [ ] These remain JVM loopback tests with ephemeral test certificates. They do not verify AndroidKeyStore identity creation, the full production LocalTransferEngine receiver loop, or two physical Android devices.
+
+
+## Latest automated verification (2026-12-12, Build #372)
+- [x] Fixed the concurrent wrong-fingerprint TLS integration test to recognize server-side TLS rejection across SSLException variants instead of waiting only for SSLHandshakeException.
+- [x] Build #372 (commit `bd7fb57487236408231237fa9e48687c4cb9c331`) completed successfully: Unit Tests, Debug APK build, APK artifact upload, Source ZIP packaging and Source ZIP upload all passed.
+- [x] The concurrent TLS test suite now passes in CI, covering two independently pinned peers, cancellation isolation, and a simultaneous wrong-fingerprint peer rejection without interrupting the trusted sender.
+- [x] The receiver lifecycle suite, including concurrent stop calls and shutdown between admission and worker scheduling, is included in the successful Build #372 test run.
+- [ ] Continue reviewing production receiver lifecycle and UI cleanup edge cases. Physical AndroidKeyStore and two-device tests remain pending.
