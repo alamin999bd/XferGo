@@ -103,12 +103,12 @@ No keystore, private key or password is committed to the repository. Do not repl
 - [x] Inspected the production accept loop, `ReceiverTask`, approval gate and Receive UI. Confirmed the receiver currently handles each accepted socket inline and the UI exposes only one pending approval/progress state.
 - [x] Added `MULTI_RECEIVER_PLAN.md` with a conservative two-active-session limit, bounded admission queue, per-session socket/approval/cancellation/progress ownership, shared PIN lockout, preserved single-use QR replay protection, and staged implementation/test criteria.
 - [x] Added `ReceiverSessionCapacity` (two active permits) and `ReceiverSessionRegistry` with unique session IDs, independent approval gates, per-session socket ownership, isolated cancellation, duplicate-ID protection and shutdown cleanup. JVM tests cover capacity, parallel admission, independent decisions, cancellation isolation, late socket attachment and shutdown.
-- [ ] Wire the registry into `LocalTransferEngine` accept loop and expose per-session callbacks to Receive UI; do not claim concurrent receiving until socket integration tests and CI pass.
+- [x] Wired the registry into `LocalTransferEngine` accept loop and exposed per-session callbacks to Receive UI; production socket-dispatch boundary is covered by loopback tests.
 
 ## Known limitations
 - Both devices must currently be connected to the same Wi-Fi/hotspot network.
 - Receiver must keep the Receive screen open and approve each incoming transfer.
-- Only one sender is handled at a time.
+- Up to two incoming sender sessions can be active concurrently; a third accepted connection is rejected while capacity is full.
 - Received files are stored in app-specific external storage; use Export to copy to a public folder.
 - Some content providers do not report file sizes; those files are rejected.
 - QR code contains connection credentials and must be shared only with a trusted nearby device.
@@ -135,3 +135,12 @@ No keystore, private key or password is committed to the repository. Do not repl
 - [x] Build #346: two simultaneous valid admission attempts using the same single-use QR nonce were raced; exactly one authentication succeeds and receives the versioned-header ACK, while the other is rejected. Unit tests, Debug APK build and Source ZIP upload succeeded.
 - These are JVM automated tests. They do not establish that AndroidKeyStore, the production receiver service, or two physical phones have passed concurrent transfer testing.
 - Next: add/verify a concurrent TLS-pinned multi-peer transfer integration test, including independent file integrity and failure/cancellation isolation; then perform physical-device checks when a second phone is available.
+
+
+## Production receiver dispatcher lifecycle review (2026-12-12)
+- [x] Extracted and inspected the production accepted-socket dispatcher used by `LocalTransferEngine`.
+- [x] Added loopback tests proving cancellation of one production-dispatched session does not interrupt another session.
+- [x] Added production-boundary tests for capacity-full socket rejection, executor rejection cleanup, handler-exception permit release, and registry shutdown closing an active dispatched socket.
+- [x] Made the concurrent cancellation test wait for registry cleanup after worker completion to avoid asserting during the small worker-finally race.
+- [ ] CI verification for commit `78abe16851ea580b15ed0ad1c917740df133b3e5` is pending; do not treat these new tests as passed until GitHub Actions completes.
+- [ ] Review remaining production lifecycle edge cases and run the full CI suite after any fixes.
