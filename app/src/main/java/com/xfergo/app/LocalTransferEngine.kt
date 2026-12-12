@@ -102,7 +102,7 @@ object LocalTransferEngine {
         pin: String,
         onRequest: (String, List<IncomingFile>, (Boolean) -> Unit) -> Unit,
         onComplete: (String, List<File>) -> Unit,
-        onError: (String) -> Unit,
+        onError: (String?, String) -> Unit,
         onReceiveProgress: (String, String, Long, Long, Long, Long, Long, Long) -> Unit = { _, _, _, _, _, _, _, _ -> },
         port: Int = DEFAULT_PORT,
         expectedQrNonce: String? = null,
@@ -125,7 +125,7 @@ object LocalTransferEngine {
                     val accepted = try {
                         listener.accept() as SSLSocket
                     } catch (e: Exception) {
-                        if (!listener.isClosed) onError("LISTENER_STOPPED: ${e.message ?: "Could not accept connections"}")
+                        if (!listener.isClosed) onError(null, "LISTENER_STOPPED: ${e.message ?: "Could not accept connections"}")
                         break
                     }
                     val session = registry.open()
@@ -142,7 +142,7 @@ object LocalTransferEngine {
                                     socket.startHandshake()
                                     receiveOne(context.applicationContext, socket, pin, onRequest, onComplete, onReceiveProgress, expectedQrNonce, expectedQrExpiryEpochSeconds, qrNonceConsumed, pinAttemptLimiter, session)
                                 } catch (e: Exception) {
-                                    if (!listener.isClosed && !session.isCancelled()) onError("Connection failed: ${e.message ?: "Receive failed"}. Receiver is still listening.")
+                                    if (!listener.isClosed && !session.isCancelled()) onError(session.id, "Connection failed: ${e.message ?: "Receive failed"}. Receiver is still listening.")
                                 } finally {
                                     registry.finish(session.id)
                                 }
