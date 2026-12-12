@@ -128,29 +128,14 @@ object LocalTransferEngine {
                         if (!listener.isClosed) onError(null, "LISTENER_STOPPED: ${e.message ?: "Could not accept connections"}")
                         break
                     }
-                    val session = registry.open()
-                    if (session == null) {
-                        runCatching { accepted.close() }
-                        continue
-                    }
-                    session.attachSocket(accepted)
-                    try {
-                        workers.execute {
-                            accepted.use { socket ->
-                                try {
-                                    socket.soTimeout = 60_000
-                                    socket.startHandshake()
-                                    receiveOne(context.applicationContext, socket, pin, onRequest, onComplete, onReceiveProgress, expectedQrNonce, expectedQrExpiryEpochSeconds, qrNonceConsumed, pinAttemptLimiter, session)
-                                } catch (e: Exception) {
-                                    if (!listener.isClosed && !session.isCancelled()) onError(session.id, "Connection failed: ${e.message ?: "Receive failed"}. Receiver is still listening.")
-                                } finally {
-                                    registry.finish(session.id)
-                                }
-                            }
+                    dispatchAcceptedReceiverSocket(accepted, registry, workers) { socket, session ->
+                        try {
+                            socket.soTimeout = 60_000
+                            (socket as SSLSocket).startHandshake()
+                            receiveOne(context.applicationContext, socket, pin, onRequest, onComplete, onReceiveProgress, expectedQrNonce, expectedQrExpiryEpochSeconds, qrNonceConsumed, pinAttemptLimiter, session)
+                        } catch (e: Exception) {
+                            if (!listener.isClosed && !session.isCancelled()) onError(session.id, "Connection failed: ${e.message ?: "Receive failed"}. Receiver is still listening.")
                         }
-                    } catch (_: RejectedExecutionException) {
-                        registry.finish(session.id)
-                        runCatching { accepted.close() }
                     }
                 }
             }
