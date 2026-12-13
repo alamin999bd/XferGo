@@ -338,13 +338,16 @@ internal class RemoteTransferFileBridge(
                                 io.execute { streamStagedFiles() }
                             }
                         }
+                        RemoteTransferProtocolController.State.FINALIZING -> {
+                            if (role == RemoteTransferProtocolController.Role.RECEIVER) {
+                                io.execute { runCatching { finalizeReceivedFiles() }
+                                    .onFailure { reportError(it.message ?: "Could not finalize received files") } }
+                            }
+                        }
                         RemoteTransferProtocolController.State.COMPLETED -> {
                             if (role == RemoteTransferProtocolController.Role.SENDER) {
                                 cleanupStaged()
                                 callbacks.onCompleted(emptyList())
-                            } else {
-                                io.execute { runCatching { finalizeReceivedFiles() }
-                                    .onFailure { reportError(it.message ?: "Could not finalize received files") } }
                             }
                         }
                         RemoteTransferProtocolController.State.FAILED -> reportError("Remote transfer failed validation")
@@ -446,9 +449,27 @@ internal class RemoteTransferFileBridge(
         }
         manifest.files.forEachIndexed { index, entry ->
             val part = snapshot.partialFiles[index]
+            val temporary = File(receivedDirectory, ".xfergo-final-${manifest.transferId}-$index.tmp")
             val target = uniqueTarget(entry.name)
-            require(part.renameTo(target)) { "Could not finalize received file: ${entry.name}" }
-            output += target
+            try {
+                part.inputStream().buffered().use { input ->
+                    FileOutputStream(temporary).use { stream ->
+                        input.copyTo(stream, 64 * 1024)
+                        stream.fd.sync()
+                    }
+                }
+                require(temporary.length() == entry.size && hashFile(temporary) == entry.sha256) {
+                    "Finalized copy verification failed for ${entry.name}"
+                }
+                require(temporary.renameTo(target)) { "Could not finalize received file: ${entry.name}" }
+                output += target
+            } catch (error: Exception) {
+                runCatching { temporary.delete() }
+                throw error
+            }
+        }
+        check(protocol?.confirmReceivingCompleted() == true) {
+            "Could not confirm finalized files to the sender"
         }
         remoteCheckpointStore.delete(manifest.transferId)
         receiveCheckpoint = null
