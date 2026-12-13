@@ -54,10 +54,12 @@ class RemoteDurableCheckpointStoreTest {
             val manifest = manifest()
             store.create(manifest, receiver)
             assertNull(store.load(manifest, "b".repeat(64)))
+            assertNotNull("A foreign receiver must not delete the saved checkpoint", store.load(manifest, receiver))
             val changed = manifest.copy(files = manifest.files.toMutableList().also {
                 it[0] = it[0].copy(name = "changed.bin")
             })
             assertNull(store.load(changed, receiver))
+            assertNotNull("A changed manifest must not delete the original checkpoint", store.load(manifest, receiver))
         } finally {
             root.deleteRecursively()
         }
