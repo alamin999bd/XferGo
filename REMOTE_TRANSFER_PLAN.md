@@ -46,7 +46,9 @@ Sources:
 - [ ] Firebase Anonymous Authentication enabled.
 - [ ] Restrictive Realtime Database rules configured and reviewed.
 - [ ] Firebase Android configuration file added privately to the Android project/CI; do not commit private credentials.
-- [ ] WebRTC peer connection and DataChannel integrated.
+- [x] Added cryptographically secure 256-bit URL-safe session IDs/secrets with a three-minute expiry validator and bounded SDP/ICE input validation; covered by JVM tests.
+- [x] Added a bounded binary WebRTC file-chunk frame codec (64 KiB maximum payload) with transfer UUID, file index and offset validation; covered by JVM tests.
+- [ ] WebRTC PeerConnection/DataChannel lifecycle and actual signaling exchange integrated.
 - [ ] Firebase signaling repository and short-lived pairing flow implemented.
 - [ ] Receiver approval, file metadata validation and SHA-256 verification integrated with remote transport.
 - [ ] Reconnect/resume behavior designed and tested for remote sessions.
