@@ -156,8 +156,8 @@ internal class FirebaseRemoteSignaling(
     ) {
         readAuthorizedSession(credentials, onError) { snapshot, user ->
             val ownerUid = snapshot.child("ownerUid").getValue(String::class.java)
-            if ((remoteRole == PeerRole.HOST && ownerUid != user.uid) ||
-                (remoteRole == PeerRole.GUEST && ownerUid == user.uid)
+            if ((remoteRole == PeerRole.HOST && ownerUid == user.uid) ||
+                (remoteRole == PeerRole.GUEST && ownerUid != user.uid)
             ) {
                 onError(IllegalStateException("Remote ICE role does not match this device"))
                 return@readAuthorizedSession
