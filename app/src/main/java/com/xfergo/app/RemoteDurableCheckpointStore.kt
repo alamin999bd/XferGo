@@ -15,7 +15,8 @@ import java.util.UUID
  * Durable receiver-side storage for WebRTC resume checkpoints.
  *
  * A checkpoint offset is published only after the corresponding partial file has
- * been fsynced. This store does not authenticate peers or grant receiver approval.
+ * been fsynced. Restore is bound to both the local installation and the verified
+ * stable remote peer identity. This store does not grant receiver approval.
  */
 internal class RemoteDurableCheckpointStore(
     private val root: File,
@@ -25,7 +26,8 @@ internal class RemoteDurableCheckpointStore(
 ) {
     data class Snapshot(
         val transferId: String,
-        val receiverFingerprint: String,
+        val localDeviceFingerprint: String,
+        val remotePeerFingerprint: String,
         val manifestSha256: String,
         val offsets: List<Long>,
         val partialFiles: List<File>,
@@ -41,9 +43,14 @@ internal class RemoteDurableCheckpointStore(
     }
 
     @Synchronized
-    fun create(manifest: RemoteTransferManifest.Manifest, receiverFingerprint: String): Snapshot {
+    fun create(
+        manifest: RemoteTransferManifest.Manifest,
+        localDeviceFingerprint: String,
+        remotePeerFingerprint: String
+    ): Snapshot {
         validateManifest(manifest)
-        validateFingerprint(receiverFingerprint)
+        validateFingerprint(localDeviceFingerprint)
+        validateFingerprint(remotePeerFingerprint)
         cleanupExpired()
         val directory = transferDirectory(manifest.transferId)
         require(!directory.exists()) { "A checkpoint already exists for this transfer" }
@@ -57,7 +64,8 @@ internal class RemoteDurableCheckpointStore(
             }
             val snapshot = Snapshot(
                 manifest.transferId,
-                receiverFingerprint,
+                localDeviceFingerprint,
+                remotePeerFingerprint,
                 manifestDigest(manifest),
                 List(manifest.files.size) { 0L },
                 files,
@@ -75,14 +83,15 @@ internal class RemoteDurableCheckpointStore(
     @Synchronized
     fun append(
         manifest: RemoteTransferManifest.Manifest,
-        receiverFingerprint: String,
+        localDeviceFingerprint: String,
+        remotePeerFingerprint: String,
         fileIndex: Int,
         offset: Long,
         payload: ByteArray
     ): Snapshot {
         require(payload.isNotEmpty() && payload.size <= RemoteDataFrame.MAX_CHUNK_BYTES)
         require(fileIndex in manifest.files.indices)
-        val current = load(manifest, receiverFingerprint)
+        val current = load(manifest, localDeviceFingerprint, remotePeerFingerprint)
             ?: error("No valid saved checkpoint exists")
         require(offset == current.offsets[fileIndex]) { "Remote chunk offset is not the committed offset" }
         require(payload.size.toLong() <= manifest.files[fileIndex].size - offset) {
@@ -114,10 +123,12 @@ internal class RemoteDurableCheckpointStore(
     @Synchronized
     fun load(
         manifest: RemoteTransferManifest.Manifest,
-        receiverFingerprint: String
+        localDeviceFingerprint: String,
+        remotePeerFingerprint: String
     ): Snapshot? {
         validateManifest(manifest)
-        validateFingerprint(receiverFingerprint)
+        validateFingerprint(localDeviceFingerprint)
+        validateFingerprint(remotePeerFingerprint)
         val directory = transferDirectory(manifest.transferId)
         val record = File(directory, RECORD_NAME)
         if (!record.isFile) return null
@@ -125,14 +136,15 @@ internal class RemoteDurableCheckpointStore(
             DataInputStream(FileInputStream(record)).use { input ->
                 require(input.readInt() == MAGIC && input.readInt() == VERSION)
                 val id = input.readUTF()
-                val fingerprint = input.readUTF()
+                val localFingerprint = input.readUTF()
+                val peerFingerprint = input.readUTF()
                 val digest = input.readUTF()
                 val updated = input.readLong()
                 val count = input.readInt()
                 require(count in 1..RemoteTransferManifest.MAX_FILES)
                 val offsets = List(count) { input.readLong() }
                 require(input.read() == -1)
-                Snapshot(id, fingerprint, digest, offsets,
+                Snapshot(id, localFingerprint, peerFingerprint, digest, offsets,
                     offsets.indices.map { File(directory, partialName(it)) }, updated)
             }
         } catch (_: Exception) {
@@ -142,7 +154,8 @@ internal class RemoteDurableCheckpointStore(
 
         // A mismatched caller must not be able to destroy another receiver's saved data.
         if (value.transferId != manifest.transferId ||
-            value.receiverFingerprint != receiverFingerprint ||
+            value.localDeviceFingerprint != localDeviceFingerprint ||
+            value.remotePeerFingerprint != remotePeerFingerprint ||
             value.manifestSha256 != manifestDigest(manifest) ||
             value.offsets.size != manifest.files.size
         ) return null
@@ -201,7 +214,8 @@ internal class RemoteDurableCheckpointStore(
                 out.writeInt(MAGIC)
                 out.writeInt(VERSION)
                 out.writeUTF(snapshot.transferId)
-                out.writeUTF(snapshot.receiverFingerprint)
+                out.writeUTF(snapshot.localDeviceFingerprint)
+                out.writeUTF(snapshot.remotePeerFingerprint)
                 out.writeUTF(snapshot.manifestSha256)
                 out.writeLong(snapshot.updatedAtMillis)
                 out.writeInt(snapshot.offsets.size)
@@ -258,7 +272,7 @@ internal class RemoteDurableCheckpointStore(
 
     companion object {
         private const val MAGIC = 0x58465243 // XFRC
-        private const val VERSION = 1
+        private const val VERSION = 2
         private const val RECORD_NAME = "checkpoint.bin"
     }
 }
