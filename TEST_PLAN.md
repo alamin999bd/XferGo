@@ -4,7 +4,7 @@ This checklist separates automated build checks from tests that require real And
 
 ## A. Automated CI checks
 
-- [x] Build #598: complete unit-test suite, Debug APK build, Debug APK artifact upload and Source ZIP packaging/upload passed after remote Resume/Cancel UI, session-close preservation, non-blocking TLS cancellation and DataChannel-close recovery changes.
+- [x] Build #603: all 199 unit tests, Debug APK build, Debug APK artifact upload and Source ZIP packaging/upload passed after remote Resume/Cancel UI, session-close preservation, non-blocking TLS cancellation and DataChannel-close recovery changes.
 - [x] Build #578: zero-byte file support, remote process-restart resume integration, two-phase receiver completion acknowledgement, all unit tests, Debug APK build and APK/Source ZIP artifacts passed.
 - [x] Build #138: Debug APK compiles and packages.
 - [x] Build #138: Source ZIP artifact is created and uploaded.
