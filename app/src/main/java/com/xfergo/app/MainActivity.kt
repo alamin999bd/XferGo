@@ -194,6 +194,7 @@ private fun RemoteTransferScreen(context: Context, onBack: () -> Unit) {
     var pairingQr by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
     var scanning by remember { mutableStateOf(false) }
     var pendingFiles by remember { mutableStateOf<List<RemoteTransferManifest.FileEntry>>(emptyList()) }
+    var receivingActive by remember { mutableStateOf(false) }
     var selectedFiles by remember { mutableStateOf<List<PickedFile>>(emptyList()) }
     var connected by remember { mutableStateOf(false) }
     var identityReady by remember { mutableStateOf(false) }
@@ -212,10 +213,10 @@ private fun RemoteTransferScreen(context: Context, onBack: () -> Unit) {
             override fun onConnectionChanged(isConnected: Boolean) { MainHandler.post { connected = isConnected; if (!isConnected) identityReady = false; status = if (isConnected) "Secure internet connection established." else "Connecting to the other phone…" } }
             override fun onIdentityAuthenticated() { MainHandler.post { identityReady = true; status = "Both phones verified their stable device identities." } }
             override fun onSavedTransfersChanged(transfers: List<RemoteSavedTransferSummary>) { MainHandler.post { savedTransfers = transfers } }
-            override fun onIncomingRequest(files: List<RemoteTransferManifest.FileEntry>) { MainHandler.post { pendingFiles = files; totalBytes = files.sumOf { it.size }; status = "A phone wants to send ${files.size} file(s). Review and approve before receiving." } }
+            override fun onIncomingRequest(files: List<RemoteTransferManifest.FileEntry>) { MainHandler.post { pendingFiles = files; receivingActive = false; totalBytes = files.sumOf { it.size }; status = "A phone wants to send ${files.size} file(s). Review and approve before receiving." } }
             override fun onProgress(sentOrReceived: Long, total: Long) { MainHandler.post { currentBytes = sentOrReceived; if (total > 0L) progress = (sentOrReceived.toDouble() / total).toFloat().coerceIn(0f, 1f) } }
-            override fun onCompleted(receivedFiles: List<File>) { MainHandler.post { pendingFiles = emptyList(); progress = 1f; savedTransfers = bridge?.pendingSenderTransfers().orEmpty(); status = if (receivedFiles.isEmpty()) "Files sent successfully." else "Received ${receivedFiles.size} file(s) in XferGo." } }
-            override fun onError(message: String) { MainHandler.post { status = message; savedTransfers = bridge?.pendingSenderTransfers().orEmpty() } }
+            override fun onCompleted(receivedFiles: List<File>) { MainHandler.post { pendingFiles = emptyList(); receivingActive = false; progress = 1f; savedTransfers = bridge?.pendingSenderTransfers().orEmpty(); status = if (receivedFiles.isEmpty()) "Files sent successfully." else "Received ${receivedFiles.size} file(s) in XferGo." } }
+            override fun onError(message: String) { MainHandler.post { if (role == "join") receivingActive = false; status = message; savedTransfers = bridge?.pendingSenderTransfers().orEmpty() } }
         })
     }
 
@@ -290,18 +291,28 @@ private fun RemoteTransferScreen(context: Context, onBack: () -> Unit) {
                 Text("Incoming files", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
                 pendingFiles.forEach { file -> Text("${file.name} • ${formatSize(file.size)}", color = Muted, fontSize = 12.sp) }
                 Text("Total: ${formatSize(totalBytes)}", color = Cyan)
-                Button(onClick = { runCatching { bridge?.approveIncoming() ?: false }.onSuccess { approved -> status = if (approved) "Approved. Receiving files…" else "Could not approve transfer." }.onFailure { status = it.message ?: "Could not prepare storage" } }, modifier = Modifier.fillMaxWidth()) { Text("Approve and receive") }
+                Button(onClick = { runCatching { bridge?.approveIncoming() ?: false } .onSuccess { approved -> if (approved) { receivingActive = true; pendingFiles = emptyList(); status = "Approved. Receiving files…" } else status = "Could not approve transfer." }.onFailure { status = it.message ?: "Could not prepare storage" } }, modifier = Modifier.fillMaxWidth()) { Text("Approve and receive") }
                 OutlinedButton(onClick = { bridge?.declineIncoming(); pendingFiles = emptyList() }, modifier = Modifier.fillMaxWidth()) { Text("Decline") }
             } else {
                 Text("Scan the sender pairing QR to connect.", color = Muted)
                 Button(onClick = { if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) scanning = true else cameraPermission.launch(Manifest.permission.CAMERA) }, modifier = Modifier.fillMaxWidth()) { Text("Scan pairing QR") }
             }
         }
+        if (receivingActive) {
+            OutlinedButton(
+                onClick = {
+                    bridge?.cancel()
+                    receivingActive = false
+                    status = "Receiving cancelled. The saved receiver checkpoint was discarded."
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Cancel receiving") }
+        }
         if (connected) Text("● PEER CONNECTION OPEN", color = Muted, fontWeight = FontWeight.Bold, fontSize = 11.sp)
         if (identityReady) Text("● STABLE DEVICE IDENTITY VERIFIED", color = Cyan, fontWeight = FontWeight.Bold, fontSize = 11.sp)
         if (progress > 0f) { LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth(), color = Cyan); Text("${(progress * 100).toInt()}% • ${formatSize(currentBytes)}", color = Muted, fontSize = 12.sp) }
         Text(status, color = Muted)
-        if (bridge != null) OutlinedButton(onClick = { bridge?.cancel(); bridge?.close(); bridge = null; role = "choose"; pairingQr = null; pendingFiles = emptyList(); connected = false; identityReady = false; savedTransfers = emptyList(); progress = 0f; status = "Remote session closed." }, modifier = Modifier.fillMaxWidth()) { Text("End remote session") }
+        if (bridge != null) OutlinedButton(onClick = { bridge?.close(); bridge = null; role = "choose"; pairingQr = null; pendingFiles = emptyList(); receivingActive = false; connected = false; identityReady = false; savedTransfers = emptyList(); progress = 0f; status = "Remote session closed. Incomplete transfers are saved for resume." }, modifier = Modifier.fillMaxWidth()) { Text("End remote session") }
     }
 }
 @Composable
