@@ -358,5 +358,5 @@ No keystore, private key or password is committed to the repository. Do not repl
 - Receiver finalization now writes verified copies to temporary output files, verifies size and SHA-256 again, and only then sends COMPLETED to the sender. The durable receiver checkpoint remains the recovery source until that acknowledgement succeeds.
 - Abandoned temporary finalization copies are removed on next bridge startup; durable checkpoint partial files remain available for recovery.
 - CI #578 passed the complete unit-test suite, Debug APK build, APK artifact upload and Source ZIP packaging/upload.
-- Zero-byte files are supported through manifest validation, sender staging restore and approval-gated offset negotiation; a zero-byte completion test is included.
+- Zero-byte files are supported through manifest validation, sender staging restore and approval-gated offset negotiation; controller and sender-store tests cover zero-byte completion and restore.
 - Physical two-device and Android Keystore process-restart acceptance remain pending; STUN-only Internet connectivity is not guaranteed through every carrier NAT/firewall.
