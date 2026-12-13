@@ -9,7 +9,7 @@ package com.xfergo.app
  */
 internal object RemoteSdpFingerprint {
     private val fingerprintLine = Regex(
-        """^a=fingerprint:sha-256\\s+((?:[0-9A-Fa-f]{2}:){31}[0-9A-Fa-f]{2})\\s*$""",
+        """^a=fingerprint:sha-256\s+((?:[0-9A-Fa-f]{2}:){31}[0-9A-Fa-f]{2})\s*$""",
         RegexOption.IGNORE_CASE
     )
 
