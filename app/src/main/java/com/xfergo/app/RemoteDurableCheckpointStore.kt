@@ -20,7 +20,8 @@ import java.util.UUID
 internal class RemoteDurableCheckpointStore(
     private val root: File,
     private val maxTransfers: Int = 20,
-    private val retentionMillis: Long = 7L * 24L * 60L * 60L * 1000L
+    private val retentionMillis: Long = 7L * 24L * 60L * 60L * 1000L,
+    private val maxRetainedBytes: Long = 10L * 1024L * 1024L * 1024L
 ) {
     data class Snapshot(
         val transferId: String,
@@ -34,6 +35,7 @@ internal class RemoteDurableCheckpointStore(
     init {
         require(maxTransfers in 1..100)
         require(retentionMillis > 0L)
+        require(maxRetainedBytes > 0L)
         if (!root.exists() && !root.mkdirs()) error("Could not create remote checkpoint directory")
         require(root.isDirectory)
     }
@@ -92,6 +94,9 @@ internal class RemoteDurableCheckpointStore(
         }
 
         val partial = current.partialFiles[fileIndex]
+        require(retainedBytes() <= maxRetainedBytes - payload.size.toLong()) {
+            "Remote checkpoint storage limit reached"
+        }
         RandomAccessFile(partial, "rw").use { handle ->
             require(handle.length() == offset) { "Remote partial file length does not match its checkpoint" }
             handle.seek(offset)
@@ -233,7 +238,18 @@ internal class RemoteDurableCheckpointStore(
         return File(root, id)
     }
 
-    private fun recordDirectories() = root.listFiles()?.filter { it.isDirectory } ?: emptyList()
+    private fun recordDirectories() = root.listFiles()?.filter { it.isDirectory && !it.isSymbolicLink } ?: emptyList()
+
+    private fun retainedBytes(): Long {
+        var total = 0L
+        recordDirectories().forEach { directory ->
+            directory.listFiles()?.filter { it.isFile && it.name.endsWith(".part") }?.forEach { file ->
+                total = Math.addExact(total, file.length())
+            }
+        }
+        return total
+    }
+
     private fun partialName(index: Int) = "remote-$index.part"
     private fun isCanonicalUuid(value: String) =
         value == value.lowercase() && runCatching { UUID.fromString(value).toString() == value }.getOrDefault(false)
