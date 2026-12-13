@@ -56,7 +56,7 @@ Sources:
 - [x] Remote reconnect/resume is implemented: stable device identity handshake, saved sender session discovery, sender staged-source restore, approval-gated resume negotiation, committed-offset response, receiver digest reconstruction and sequential continuation. JVM integration tests simulate process restart and interrupted transfer.
 - [ ] STUN connectivity tested on different networks.
 - [ ] TURN fallback decision made separately; any cost must be disclosed before enabling.
-- [x] Latest remote-resume implementation passed CI #570: complete unit-test suite, Debug APK build, APK artifact upload and Source ZIP packaging/upload. Signed Release APK has not yet been rebuilt from the final current commit.
+- [x] Latest remote-resume implementation passed CI #593: complete unit-test suite, Debug APK build, APK artifact upload and Source ZIP packaging/upload, including zero-byte files and non-blocking TLS cancellation. Signed Release APK has not yet been rebuilt from the final current commit.
 - [ ] Two-device Android tests across Wi-Fi/hotspot and different networks completed. Physical Android Keystore persistence and carrier NAT compatibility remain unverified.
 
 ## External setup dependency
