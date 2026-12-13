@@ -107,4 +107,31 @@ class RemoteSenderResumeStoreTest {
             f.store.save(f.manifest, "not-a-fingerprint", listOf(f.staged), nowMillis = 10_000L)
         }
     }
+    @Test
+    fun savesAndRestoresZeroByteSource() {
+        val root = Files.createTempDirectory("remote-empty-source").toFile()
+        val stagingDirectory = java.io.File(root, "staging")
+        val stager = SourceStager(stagingDirectory, maxCacheBytes = 1024, reserveFreeBytes = 0)
+        val emptyBytes = ByteArray(0)
+        val emptyDigest = MessageDigest.getInstance("SHA-256").digest(emptyBytes)
+            .joinToString("") { "%02x".format(it) }
+        val staged = stager.stage("empty.bin", 0L, ByteArrayInputStream(emptyBytes))
+        val manifest = RemoteTransferManifest.Manifest(
+            transferId,
+            listOf(RemoteTransferManifest.FileEntry("empty.bin", 0L, emptyDigest))
+        )
+        val store = RemoteSenderResumeStore(
+            java.io.File(root, "records"),
+            java.io.File(stagingDirectory, "xfergo-staging")
+        )
+        store.save(manifest, peerFingerprint, listOf(staged), nowMillis = 10_000L)
+        val reopened = RemoteSenderResumeStore(
+            java.io.File(root, "records"), java.io.File(staged.file.parentFile, "")
+        )
+        val restored = reopened.restore(transferId, peerFingerprint)
+        assertNotNull(restored)
+        assertEquals(0L, requireNotNull(restored).stagedSources.single().size)
+        assertEquals(0L, restored.stagedSources.single().file.length())
+    }
+
 }
