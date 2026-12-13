@@ -348,7 +348,7 @@ No keystore, private key or password is committed to the repository. Do not repl
 - Stable per-install Android Keystore P-256 identity handshake is integrated into fresh QR-secret-protected WebRTC pairing. DTLS fingerprints remain transport-only.
 - Live receiver checkpointing and approved resume negotiation are integrated. Receiver re-hashes saved partial bytes before returning offsets; sender verifies its staged source snapshots and continues from the accepted offset.
 - Saved sender transfers are discoverable after process restart and offer Resume/Cancel controls. A new QR pairing and receiver approval are required for each resume.
-- Latest verified CI: #570 passed all unit tests, Debug APK build, APK artifact upload and Source ZIP packaging/upload. It includes the sender/receiver process-restart resume integration test and two-phase completion acknowledgement.
+- Latest verified CI: #593 passed all unit tests, Debug APK build, APK artifact upload and Source ZIP packaging/upload. It includes remote process-restart resume, zero-byte files, two-phase completion acknowledgement, saved-transfer Resume/Cancel UI, session-close checkpoint preservation and non-blocking TLS session cancellation.
 - Physical Android Keystore persistence, actual process-kill/restart behavior on device, two-device interruption/reconnect, LAN and cross-network acceptance, storage pressure, and STUN-only carrier compatibility remain unverified. Do not mark the app final/production-ready until these are tested.
 
 
