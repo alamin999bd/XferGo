@@ -35,6 +35,7 @@ internal class RemoteTransferFileBridge(
     private val appContext = context.applicationContext
     private val closed = AtomicBoolean(false)
     private val io: ExecutorService = Executors.newSingleThreadExecutor()
+    private val senderStreamingStarted = AtomicBoolean(false)
     private val stager = SourceStager(appContext.filesDir)
     private val senderResumeStore = RemoteSenderResumeStore(
         File(appContext.filesDir, "remote-sender-resume"),
@@ -235,13 +236,49 @@ internal class RemoteTransferFileBridge(
                     val complete = snapshot.offsets.indices.all { index ->
                         snapshot.offsets[index] == current.files[index].size
                     }
-                    if (complete && protocol?.finishReceiving() == true) finalizeReceivedFiles()
+                    if (complete) protocol?.finishReceiving()
+                }
+
+                override fun onResumeRequested(manifest: RemoteTransferManifest.Manifest) {
+                    io.execute {
+                        try {
+                            val snapshot = receiveCheckpoint
+                                ?: error("Approved receiver checkpoint is unavailable")
+                            require(snapshot.transferId == manifest.transferId)
+                            val digestStates = snapshot.partialFiles.mapIndexed { index, file ->
+                                val digest = java.security.MessageDigest.getInstance("SHA-256")
+                                var remaining = snapshot.offsets[index]
+                                file.inputStream().buffered().use { input ->
+                                    val buffer = ByteArray(64 * 1024)
+                                    while (remaining > 0L) {
+                                        val wanted = minOf(buffer.size.toLong(), remaining).toInt()
+                                        val count = input.read(buffer, 0, wanted)
+                                        if (count < 0) error("Saved receiver checkpoint is shorter than its committed offset")
+                                        if (count > 0) {
+                                            digest.update(buffer, 0, count)
+                                            remaining -= count
+                                        }
+                                    }
+                                }
+                                digest
+                            }
+                            check(protocol?.sendResumeResponse(snapshot.offsets, digestStates) == true) {
+                                "Could not return verified receiver resume offsets"
+                            }
+                        } catch (error: Exception) {
+                            reportError(error.message ?: "Could not restore receiver checkpoint")
+                            protocol?.cancel()
+                        }
+                    }
                 }
 
                 override fun onStateChanged(state: RemoteTransferProtocolController.State) {
                     when (state) {
-                        RemoteTransferProtocolController.State.APPROVED -> {
-                            if (role == RemoteTransferProtocolController.Role.SENDER) {
+                        RemoteTransferProtocolController.State.APPROVED,
+                        RemoteTransferProtocolController.State.TRANSFERRING -> {
+                            if (role == RemoteTransferProtocolController.Role.SENDER &&
+                                senderStreamingStarted.compareAndSet(false, true)
+                            ) {
                                 io.execute { streamStagedFiles() }
                             }
                         }
@@ -249,6 +286,9 @@ internal class RemoteTransferFileBridge(
                             if (role == RemoteTransferProtocolController.Role.SENDER) {
                                 cleanupStaged()
                                 callbacks.onCompleted(emptyList())
+                            } else {
+                                io.execute { runCatching { finalizeReceivedFiles() }
+                                    .onFailure { reportError(it.message ?: "Could not finalize received files") } }
                             }
                         }
                         RemoteTransferProtocolController.State.FAILED -> reportError("Remote transfer failed validation")
@@ -277,7 +317,17 @@ internal class RemoteTransferFileBridge(
             var completedBefore = 0L
             sources.forEachIndexed { index, staged ->
                 staged.file.inputStream().buffered().use { input ->
-                    var offset = 0L
+                    var offset = protocol?.currentSendOffset(index) ?: 0L
+                    require(offset in 0L..staged.size) { "Saved sender offset is outside the staged file" }
+                    var toSkip = offset
+                    while (toSkip > 0L) {
+                        val skipped = input.skip(toSkip)
+                        if (skipped > 0L) toSkip -= skipped
+                        else {
+                            if (input.read() < 0) error("Staged file is shorter than its saved resume offset")
+                            toSkip--
+                        }
+                    }
                     val buffer = ByteArray(RemoteDataFrame.MAX_CHUNK_BYTES)
                     while (offset < staged.size) {
                         checkOpen()
