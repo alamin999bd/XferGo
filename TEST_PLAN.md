@@ -6,7 +6,7 @@ This checklist separates automated build checks from tests that require real And
 
 - [x] Build #138: Debug APK compiles and packages.
 - [x] Build #138: Source ZIP artifact is created and uploaded.
-- [ ] Signed Release workflow builds after the four XferGo signing secrets are configured.
+- [x] Signed Release workflow #1 attempt 2 (run ID 49046347988) completed successfully on 2026-12-13; signing secrets validated, Release APK built, V2 signature verified and artifact uploaded.
 
 A successful CI run is not evidence that two devices can transfer files successfully.
 
@@ -125,3 +125,12 @@ Do not call the app production-ready until the real-device tests above have been
 - [x] Concurrent TLS-pinned loopback senders complete distinct transfers and both payloads pass SHA-256 verification (Build #377).
 - [x] Cancel one concurrent TLS session and verify the other completes successfully with SHA-256 verification (Build #377).
 - [ ] Repeat concurrent admission and transfer tests on two physical Android devices.
+
+
+## Signed Release artifact verification (2026-12-13)
+- [x] GitHub Actions Signed Android Release workflow #1, attempt 2: success.
+- [x] apksigner verified APK Signature Scheme v2 and reported the XferGo Release certificate.
+- [x] Release artifact XferGo-release (artifact ID 16647514893) downloaded; ZIP integrity verified.
+- [ ] Install and launch the signed Release APK on Samsung Galaxy M12 / Android 13.
+- [ ] Complete all remaining physical-device and two-device acceptance checks above before describing the app as production-ready.
+- [ ] Remote/Internet transfer is outside the current LAN-only implementation. It requires selecting and configuring a signaling service; TURN relay may incur bandwidth charges. No provider or credentials are configured.
