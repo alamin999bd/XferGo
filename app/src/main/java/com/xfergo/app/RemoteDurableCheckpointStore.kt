@@ -194,6 +194,7 @@ internal class RemoteDurableCheckpointStore(
                     input.readUTF()
                     input.readUTF()
                     input.readUTF()
+                    input.readUTF()
                     input.readLong()
                 }
             }.getOrNull()
@@ -241,7 +242,7 @@ internal class RemoteDurableCheckpointStore(
             value.matches(Regex("(?i)[0-9a-f]{64}")) ||
                 value.matches(Regex("(?i)([0-9a-f]{2}:){31}[0-9a-f]{2}"))
         ) {
-            "Invalid receiver fingerprint"
+            "Invalid device identity fingerprint"
         }
     }
 
