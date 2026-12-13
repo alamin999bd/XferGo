@@ -1,7 +1,6 @@
 package com.xfergo.app
 
 import android.content.Context
-import android.net.Uri
 import java.io.File
 import java.io.InputStream
 import java.io.RandomAccessFile
@@ -38,9 +37,8 @@ internal class RemoteTransferFileBridge(
     private val closed = AtomicBoolean(false)
     private val io: ExecutorService = Executors.newSingleThreadExecutor()
     private val stager = SourceStager(appContext.cacheDir)
-    private val receivedDirectory = File(appContext.filesDir, "Received")
+    private val receivedDirectory = File(appContext.getExternalFilesDir(null) ?: appContext.filesDir, "Received")
     private val partialFiles = mutableMapOf<Int, RandomAccessFile>()
-    private val finalFiles = mutableListOf<File>()
     private val stagedSources = mutableListOf<SourceStager.StagedSource>()
     @Volatile private var coordinator: RemoteSessionCoordinator? = null
     @Volatile private var protocol: RemoteTransferProtocolController? = null
@@ -272,7 +270,6 @@ internal class RemoteTransferFileBridge(
             }
             partialFiles.clear()
         }
-        finalFiles += output
         callbacks.onCompleted(output)
     }
 
