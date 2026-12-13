@@ -254,3 +254,11 @@ No keystore, private key or password is committed to the repository. Do not repl
 - [x] Added a bounded SDP parser for the remote WebRTC SHA-256 DTLS certificate fingerprint. It rejects missing, malformed, oversized or conflicting fingerprints and normalizes the identity.
 - [x] Added unit tests for extraction, repeated media-level fingerprints, conflicting identities, malformed values and SDP size bounds.
 - [ ] Next integration step: expose the verified remote SDP fingerprint from the WebRTC signaling layer and bind remote sender/receiver resume records to that identity. Parsing alone does not authenticate a peer and remote resume is not yet operational.
+
+
+## Remote peer identity propagation (2026-12-13)
+- [x] RemoteWebRtcPeer now extracts and validates the remote SHA-256 DTLS fingerprint from the accepted SDP offer/answer.
+- [x] The fingerprint is surfaced only when the ordered WebRTC DataChannel reaches OPEN, so it is not treated as an authenticated live peer identity before the encrypted channel is established.
+- [x] RemoteSessionCoordinator forwards the established peer fingerprint; RemoteTransferFileBridge normalizes and retains it in memory for the next resume-identity integration step.
+- [ ] This fingerprint is not yet persisted with a sender session or receiver checkpoint, and the remote resume request/accept exchange is not connected to the live transfer controller. Remote resume is still not operational.
+- [ ] Add tests for the production fingerprint callback timing and bind the established identity to durable sender/receiver records before enabling resume.
