@@ -36,7 +36,12 @@ internal class RemoteTransferFileBridge(
     private val appContext = context.applicationContext
     private val closed = AtomicBoolean(false)
     private val io: ExecutorService = Executors.newSingleThreadExecutor()
-    private val stager = SourceStager(appContext.cacheDir)
+    private val stager = SourceStager(appContext.filesDir)
+    private val senderResumeStore = RemoteSenderResumeStore(
+        File(appContext.filesDir, "remote-sender-resume"),
+        File(appContext.filesDir, "xfergo-staging")
+    )
+    @Volatile private var persistedSenderTransferId: String? = null
     private val receivedDirectory = File(appContext.getExternalFilesDir(null) ?: appContext.filesDir, "Received")
     private val partialFiles = mutableMapOf<Int, RandomAccessFile>()
     private val stagedSources = mutableListOf<SourceStager.StagedSource>()
@@ -128,6 +133,10 @@ internal class RemoteTransferFileBridge(
                 }
                 val manifest = RemoteTransferManifest.Manifest(transferId, entries)
                 currentManifest = manifest
+                val peerFingerprint = remotePeerFingerprint
+                    ?: error("Secure remote peer identity is not ready; reconnect before sending")
+                senderResumeStore.save(manifest, peerFingerprint, synchronized(stagedSources) { stagedSources.toList() })
+                persistedSenderTransferId = transferId
                 check(protocol!!.sendManifest(manifest)) { "Could not start remote file transfer" }
             } catch (error: Exception) {
                 reportError(error.message ?: "Could not prepare remote files")
@@ -212,7 +221,14 @@ internal class RemoteTransferFileBridge(
                         }
                         RemoteTransferProtocolController.State.FAILED -> reportError("Remote transfer failed validation")
                         RemoteTransferProtocolController.State.DECLINED -> reportError("Receiver declined the transfer")
-                        RemoteTransferProtocolController.State.CANCELLED -> reportError("Remote transfer cancelled")
+                        RemoteTransferProtocolController.State.CANCELLED -> {
+                            cleanupStaged()
+                            reportError("Remote transfer cancelled")
+                        }
+                        RemoteTransferProtocolController.State.DECLINED -> {
+                            cleanupStaged()
+                            reportError("Receiver declined the transfer")
+                        }
                         else -> Unit
                     }
                 }
@@ -302,10 +318,17 @@ internal class RemoteTransferFileBridge(
     }
 
     private fun cleanupStaged() {
-        val copy = synchronized(stagedSources) {
-            stagedSources.toList().also { stagedSources.clear() }
+        val transferId = persistedSenderTransferId
+        if (transferId != null) {
+            senderResumeStore.delete(transferId, deleteStagedSources = true)
+            persistedSenderTransferId = null
+        } else {
+            val copy = synchronized(stagedSources) {
+                stagedSources.toList().also { stagedSources.clear() }
+            }
+            copy.forEach { stager.delete(it) }
         }
-        copy.forEach { stager.delete(it) }
+        synchronized(stagedSources) { stagedSources.clear() }
     }
 
     private fun reportError(message: String) {
@@ -323,7 +346,9 @@ internal class RemoteTransferFileBridge(
             partialFiles.values.forEach { runCatching { it.close() } }
             partialFiles.clear()
         }
-        cleanupStaged()
+        // Keep a successfully persisted sender session across Activity/service teardown.
+        // Completion, explicit cancellation or receiver decline removes it instead.
+        if (persistedSenderTransferId == null) cleanupStaged()
         if (!receiveCompleted) runCatching { receiveDirectory?.deleteRecursively() }
         coordinator?.close()
         coordinator = null
