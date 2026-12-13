@@ -77,7 +77,7 @@ class RemoteIdentityHandshakeTest {
         guest.consume(hostOut.removeAt(0))
         host.consume(guestOut.removeAt(0))
         val proof = RemoteControlFrame.decode(hostOut.removeAt(0))
-        val altered = proof.payload.clone().also { it[it.lastIndex] = (it.last().toInt() xor 1).toByte() }
+        val altered = proof.payload.clone().also { it[5] = (it[5].toInt() xor 1).toByte() }
         val tampered = RemoteControlFrame.encode(proof.copy(payload = altered))
         try {
             guest.consume(tampered)
