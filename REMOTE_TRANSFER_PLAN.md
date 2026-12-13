@@ -64,3 +64,9 @@ Sources:
 The repository does not have access to the user's Firebase account and cannot create a Firebase project or obtain its app configuration on the user's behalf. The Firebase project must be created by its owner. The Android app registration configuration is public project configuration, but it is specific to that Firebase project. Never share Google account passwords or private service-account keys in chat.
 
 Until the project configuration and safe database rules are available, remote mode must remain disabled. The existing offline LAN mode is unaffected.
+
+## GitHub Actions Firebase configuration
+
+Once the Firebase project is ready, add a repository Actions secret named `XFERGO_FIREBASE_CONFIG_JSON` containing the complete contents of the Android `google-services.json` downloaded for package `com.xfergo.app`. Both Android CI and the signed-release workflow inject this file at build time under `app/src/main/assets/`; the file is not committed into the source repository or Source ZIP. If the secret is absent, the app builds normally and shows the Firebase setup-required message while LAN sharing remains available.
+
+In Firebase Console, enable **Authentication → Anonymous** and create a **Realtime Database**. Replace its Rules with the committed `firebase/database.rules.json` template. The template stores each short-lived session under both the random session ID and its one-time secret path, and restricts answer/candidate writes to the correct authenticated peer role. Review the resulting rules in the Firebase Rules simulator before enabling remote transfers.
