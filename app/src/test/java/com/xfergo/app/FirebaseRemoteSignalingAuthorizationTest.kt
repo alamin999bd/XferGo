@@ -19,6 +19,20 @@ class FirebaseRemoteSignalingAuthorizationTest {
     }
 
     @Test
+    fun missingOwnerIdentityIsNeverAuthorized() {
+        assertFalse(
+            FirebaseRemoteSignaling.canObserveCandidates(
+                FirebaseRemoteSignaling.PeerRole.HOST, null, "guest-uid"
+            )
+        )
+        assertFalse(
+            FirebaseRemoteSignaling.canObserveCandidates(
+                FirebaseRemoteSignaling.PeerRole.GUEST, null, "owner-uid"
+            )
+        )
+    }
+
+    @Test
     fun guestObservesHostCandidatesButNotGuestRole() {
         assertTrue(
             FirebaseRemoteSignaling.canObserveCandidates(
