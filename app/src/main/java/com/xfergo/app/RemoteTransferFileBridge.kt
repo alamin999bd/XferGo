@@ -453,7 +453,6 @@ internal class RemoteTransferFileBridge(
         receiveCheckpoint = null
         receiving = false
         receiveDirectory = null
-        synchronized(partialFiles) { partialFiles.clear() }
     }
 
     private fun uniqueTarget(name: String): File {
