@@ -178,6 +178,7 @@ internal class RemoteTransferFileBridge(
                     ?: error("Secure remote peer identity is not ready; reconnect before sending")
                 senderResumeStore.save(manifest, peerFingerprint, synchronized(stagedSources) { stagedSources.toList() })
                 persistedSenderTransferId = transferId
+                notifySavedTransfersChanged()
                 // Every remote transfer negotiates committed offsets after receiver approval.
                 // This also handles zero-byte files without waiting for a first data chunk.
                 check(protocol!!.sendManifest(manifest, resume = true)) { "Could not start remote file transfer" }
