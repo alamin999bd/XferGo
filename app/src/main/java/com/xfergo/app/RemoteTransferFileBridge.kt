@@ -173,11 +173,12 @@ internal class RemoteTransferFileBridge(
                         ?: error("Remote destination file is not ready")
                     file.seek(chunk.offset)
                     file.write(chunk.payload)
-                    callbacks.onProgress(
-                        chunk.offset + chunk.payload.size,
-                        currentManifest?.files?.getOrNull(chunk.fileIndex)?.size ?: 0L
-                    )
                     val current = currentManifest ?: return
+                    val completedBefore = current.files.take(chunk.fileIndex).sumOf { it.size }
+                    callbacks.onProgress(
+                        completedBefore + chunk.offset + chunk.payload.size,
+                        current.files.sumOf { it.size }
+                    )
                     val complete = current.files.indices.all { index ->
                         val destination = synchronized(partialFiles) { partialFiles[index] }
                         destination != null && destination.length() == current.files[index].size
@@ -216,6 +217,8 @@ internal class RemoteTransferFileBridge(
         val manifest = currentManifest ?: return
         val sources = synchronized(stagedSources) { stagedSources.toList() }
         try {
+            val totalBytes = sources.sumOf { it.size }
+            var completedBefore = 0L
             sources.forEachIndexed { index, staged ->
                 staged.file.inputStream().buffered().use { input ->
                     var offset = 0L
@@ -244,9 +247,10 @@ internal class RemoteTransferFileBridge(
                         }
                         check(accepted) { "Remote DataChannel remained unavailable while sending" }
                         offset += count
-                        callbacks.onProgress(offset, staged.size)
+                        callbacks.onProgress(completedBefore + offset, totalBytes)
                     }
                 }
+                completedBefore += staged.size
             }
         } catch (error: Exception) {
             reportError(error.message ?: "Remote file sending failed")
