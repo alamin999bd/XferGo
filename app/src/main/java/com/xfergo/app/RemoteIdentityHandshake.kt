@@ -38,10 +38,11 @@ internal class RemoteIdentityHandshake(
         if (started) return
         started = true
         val payload = encodeHello(Hello(role, localNonce, identity.publicKeyBase64))
+        localHelloSent = true
         check(sendIdentityFrame(RemoteControlFrame.Type.IDENTITY_HELLO, payload)) {
+            localHelloSent = false
             "Could not send stable device identity"
         }
-        localHelloSent = true
         maybeSendProof()
     }
 
@@ -63,7 +64,6 @@ internal class RemoteIdentityHandshake(
                 require(remoteHello == null) { "Duplicate remote identity hello" }
                 val hello = decodeHello(message.payload)
                 require(hello.role != role) { "Remote peer claimed the same pairing role" }
-                require(hello.role != if (role == Role.HOST) Role.HOST else Role.GUEST)
                 remoteHello = hello
                 maybeSendProof()
             }
@@ -96,10 +96,11 @@ internal class RemoteIdentityHandshake(
         if (!started || !localHelloSent || remoteHello == null || localProofSent) return
         val signature = sign(transcriptDigest())
         val payload = signature.toByteArray(Charsets.US_ASCII)
+        localProofSent = true
         check(sendIdentityFrame(RemoteControlFrame.Type.IDENTITY_PROOF, payload)) {
+            localProofSent = false
             "Could not send stable device identity proof"
         }
-        localProofSent = true
         completeIfReady()
     }
 
