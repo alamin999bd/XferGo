@@ -13,7 +13,7 @@ internal class RemoteTransferProtocolController(
     private val callbacks: Callbacks
 ) {
     enum class Role { SENDER, RECEIVER }
-    enum class State { IDLE, WAITING_FOR_APPROVAL, APPROVED, WAITING_FOR_RESUME, TRANSFERRING, DECLINED, CANCELLED, COMPLETED, FAILED }
+    enum class State { IDLE, WAITING_FOR_APPROVAL, APPROVED, WAITING_FOR_RESUME, TRANSFERRING, FINALIZING, DECLINED, CANCELLED, COMPLETED, FAILED }
 
     interface Callbacks {
         fun onIncomingManifest(manifest: RemoteTransferManifest.Manifest)
@@ -100,6 +100,15 @@ internal class RemoteTransferProtocolController(
         ) {
             return fail("Remote file size or SHA-256 verification failed")
         }
+        setState(State.FINALIZING)
+        return true
+    }
+
+    /** Send COMPLETED only after the bridge has verified and finalized every received file. */
+    @Synchronized
+    fun confirmReceivingCompleted(): Boolean {
+        if (role != Role.RECEIVER || state != State.FINALIZING) return false
+        val current = manifest ?: return fail("Remote file manifest is missing")
         if (!sendControl(RemoteControlFrame.Message(RemoteControlFrame.Type.COMPLETED, current.transferId))) {
             return fail("Could not confirm remote transfer completion")
         }
