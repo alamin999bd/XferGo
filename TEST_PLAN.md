@@ -4,7 +4,7 @@ This checklist separates automated build checks from tests that require real And
 
 ## A. Automated CI checks
 
-- [x] Build #585: complete unit-test suite, Debug APK build, Debug APK artifact upload and Source ZIP packaging/upload passed after remote Resume/Cancel UI and session-close preservation changes.
+- [x] Build #593: complete unit-test suite, Debug APK build, Debug APK artifact upload and Source ZIP packaging/upload passed after remote Resume/Cancel UI, session-close preservation and non-blocking TLS cancellation changes.
 - [x] Build #578: zero-byte file support, remote process-restart resume integration, two-phase receiver completion acknowledgement, all unit tests, Debug APK build and APK/Source ZIP artifacts passed.
 - [x] Build #138: Debug APK compiles and packages.
 - [x] Build #138: Source ZIP artifact is created and uploaded.
@@ -151,7 +151,7 @@ Do not call the app production-ready until the real-device tests above have been
 - [x] Zero-byte remote files complete through offset negotiation without sending data chunks.
 - [x] Receiver finalization copies and re-verifies files before sending COMPLETED; abandoned temporary finalization copies are cleaned on next startup.
 - [x] Saved sender transfers have Resume and Cancel controls. Ending a remote session closes the connection but preserves incomplete sender/receiver checkpoints; explicit Cancel discards them.
-- [x] CI #585 passed unit tests, Debug APK build, APK artifact upload and Source ZIP packaging/upload.
+- [x] CI #593 passed unit tests, Debug APK build, APK artifact upload and Source ZIP packaging/upload, including non-blocking TLS cancellation tests.
 
 ### Physical-device checks still pending
 
