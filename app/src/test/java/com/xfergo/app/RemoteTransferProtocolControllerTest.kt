@@ -181,4 +181,29 @@ class RemoteTransferProtocolControllerTest {
         assertEquals(RemoteTransferProtocolController.State.FAILED, receiver.currentState())
     }
 
+    @Test
+    fun receiverBlocksChunksUntilResumeOffsetsAreReturned() {
+        val senderFrames = mutableListOf<ByteArray>()
+        val receiverFrames = mutableListOf<ByteArray>()
+        val sender = RemoteTransferProtocolController(
+            RemoteTransferProtocolController.Role.SENDER, { senderFrames += it; true }, TestCallbacks()
+        )
+        val receiver = RemoteTransferProtocolController(
+            RemoteTransferProtocolController.Role.RECEIVER, { receiverFrames += it; true }, TestCallbacks()
+        )
+        val manifest = RemoteTransferManifest.Manifest(
+            transferId, listOf(RemoteTransferManifest.FileEntry("sample.bin", 4L, fullDigest))
+        )
+        assertTrue(sender.sendManifest(manifest, resume = true))
+        assertTrue(receiver.handleIncomingFrame(senderFrames.removeAt(0)))
+        assertTrue(receiver.approveIncoming())
+        assertTrue(sender.handleIncomingFrame(receiverFrames.removeAt(0)))
+        assertTrue(receiver.handleIncomingFrame(senderFrames.removeAt(0)))
+        val earlyChunk = RemoteDataFrame.encode(
+            RemoteDataFrame.Chunk(transferId, 0, 0L, byteArrayOf(1))
+        )
+        assertFalse(receiver.handleIncomingFrame(earlyChunk))
+        assertEquals(RemoteTransferProtocolController.State.FAILED, receiver.currentState())
+    }
+
 }
