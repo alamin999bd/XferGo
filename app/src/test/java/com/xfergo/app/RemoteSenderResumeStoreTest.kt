@@ -47,6 +47,39 @@ class RemoteSenderResumeStoreTest {
     }
 
     @Test
+    fun restoresManifestAndVerifiedStagedHandlesAfterStoreRecreation() {
+        val f = fixture()
+        f.store.save(f.manifest, peerFingerprint, listOf(f.staged), nowMillis = 10_000L)
+        val reopenedStore = RemoteSenderResumeStore(
+            java.io.File(f.root, "records"),
+            java.io.File(f.staged.file.parentFile, "")
+        )
+
+        val pending = reopenedStore.loadPendingRecords(nowMillis = 11_000L)
+        assertEquals(1, pending.size)
+        assertEquals(transferId, pending.single().transferId)
+
+        val restored = reopenedStore.restore(transferId, peerFingerprint)
+        assertNotNull(restored)
+        assertEquals(f.manifest, requireNotNull(restored).manifest)
+        assertEquals(1, restored.stagedSources.size)
+        assertEquals(payload.toList(), restored.stagedSources.single().file.readBytes().toList())
+        assertFalse(reopenedStore.restore(transferId, "b".repeat(64)) != null)
+    }
+
+    @Test
+    fun doesNotRestoreWhenStagedFileWasChangedAfterProcessRestart() {
+        val f = fixture()
+        f.store.save(f.manifest, peerFingerprint, listOf(f.staged), nowMillis = 10_000L)
+        f.staged.file.writeBytes("tampered".toByteArray())
+        val reopenedStore = RemoteSenderResumeStore(
+            java.io.File(f.root, "records"),
+            java.io.File(f.staged.file.parentFile, "")
+        )
+        assertNull(reopenedStore.restore(transferId, peerFingerprint))
+    }
+
+    @Test
     fun rejectsChangedManifestAndChangedStagedBytes() {
         val f = fixture()
         val saved = f.store.save(f.manifest, peerFingerprint, listOf(f.staged), nowMillis = 10_000L)
