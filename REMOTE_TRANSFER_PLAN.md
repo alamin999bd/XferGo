@@ -47,7 +47,7 @@ Sources:
 - [ ] Restrictive Realtime Database rules configured in the user's Firebase project and reviewed. A restrictive starter template is committed at `firebase/database.rules.json`.
 - [ ] Firebase Android configuration file added privately to the Android project/CI; do not commit private credentials.
 - [x] Added cryptographically secure 256-bit URL-safe session IDs/secrets with a three-minute expiry validator and bounded SDP/ICE input validation; covered by JVM tests.
-- [x] Added a bounded binary WebRTC file-chunk frame codec (64 KiB maximum payload) with transfer UUID, file index and offset validation; covered by JVM tests.
+- [x] Added a bounded binary WebRTC file-chunk frame codec (48 KiB maximum payload) with transfer UUID, file index and offset validation; covered by JVM tests.
 - [x] Added WebRTC PeerConnection/DataChannel lifecycle and Firebase signaling exchange. Live configured-project and cross-network connectivity testing remains pending.
 - [x] Added Firebase Realtime Database signaling repository for anonymous authentication, offer/answer exchange, role-separated ICE candidate exchange, expiry checks and explicit session deletion. Integration with a live configured Firebase project remains pending.
 - [x] Added receiver approval gate, bounded manifest/control frames, sequential chunk validation and SHA-256 verification; JVM tests cover approval, chunk ordering, completion and digest mismatch.
