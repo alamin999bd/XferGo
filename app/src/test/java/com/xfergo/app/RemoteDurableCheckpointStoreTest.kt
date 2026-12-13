@@ -4,6 +4,7 @@ import org.junit.Assert.*
 import org.junit.Test
 import java.io.File
 import java.security.MessageDigest
+import java.nio.file.Files
 import java.util.UUID
 
 class RemoteDurableCheckpointStoreTest {
@@ -22,7 +23,7 @@ class RemoteDurableCheckpointStoreTest {
     )
 
     private fun store(): Pair<File, RemoteDurableCheckpointStore> {
-        val root = createTempDir(prefix = "xfergo-remote-checkpoint-")
+        val root = Files.createTempDirectory("xfergo-remote-checkpoint-").toFile()
         return root to RemoteDurableCheckpointStore(root)
     }
 
