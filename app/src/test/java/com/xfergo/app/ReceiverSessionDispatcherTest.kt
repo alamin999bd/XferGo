@@ -154,6 +154,7 @@ class ReceiverSessionDispatcherTest {
             assertTrue("Worker should start", entered.await(2, TimeUnit.SECONDS))
             awaitRegistryEmpty(registry)
             assertEquals("Worker failure must not leak the session permit", 0, registry.activeCount())
+            awaitSocketClosed(accepted)
             assertTrue("Socket must be closed after handler failure", accepted.isClosed)
         } finally {
             runCatching { client.close() }
