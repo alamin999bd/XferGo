@@ -211,6 +211,7 @@ private fun RemoteTransferScreen(context: Context, onBack: () -> Unit) {
             override fun onPairingReady(payload: String) { MainHandler.post { pairingQr = runCatching { PairingQr.createBitmap(payload) }.getOrNull(); status = "Secure pairing QR is ready. Scan it from the receiving phone." } }
             override fun onConnectionChanged(isConnected: Boolean) { MainHandler.post { connected = isConnected; if (!isConnected) identityReady = false; status = if (isConnected) "Secure internet connection established." else "Connecting to the other phone…" } }
             override fun onIdentityAuthenticated() { MainHandler.post { identityReady = true; status = "Both phones verified their stable device identities." } }
+            override fun onSavedTransfersChanged(transfers: List<RemoteSavedTransferSummary>) { MainHandler.post { savedTransfers = transfers } }
             override fun onIncomingRequest(files: List<RemoteTransferManifest.FileEntry>) { MainHandler.post { pendingFiles = files; totalBytes = files.sumOf { it.size }; status = "A phone wants to send ${files.size} file(s). Review and approve before receiving." } }
             override fun onProgress(sentOrReceived: Long, total: Long) { MainHandler.post { currentBytes = sentOrReceived; if (total > 0L) progress = (sentOrReceived.toDouble() / total).toFloat().coerceIn(0f, 1f) } }
             override fun onCompleted(receivedFiles: List<File>) { MainHandler.post { pendingFiles = emptyList(); progress = 1f; savedTransfers = bridge?.pendingSenderTransfers().orEmpty(); status = if (receivedFiles.isEmpty()) "Files sent successfully." else "Received ${receivedFiles.size} file(s) in XferGo." } }
@@ -253,7 +254,7 @@ private fun RemoteTransferScreen(context: Context, onBack: () -> Unit) {
                                         .onFailure { status = it.message ?: "Could not resume saved transfer" }
                                 },
                                 modifier = Modifier.fillMaxWidth(),
-                                enabled = connected && identityReady
+                                enabled = connected && identityReady && bridge?.canResumeSavedTransfer(saved.transferId) == true
                             ) { Text("Resume transfer") }
                             OutlinedButton(
                                 onClick = {
