@@ -50,7 +50,7 @@ Sources:
 - [x] Added a bounded binary WebRTC file-chunk frame codec (64 KiB maximum payload) with transfer UUID, file index and offset validation; covered by JVM tests.
 - [ ] WebRTC PeerConnection/DataChannel lifecycle and actual signaling exchange integrated.
 - [x] Added Firebase Realtime Database signaling repository for anonymous authentication, offer/answer exchange, role-separated ICE candidate exchange, expiry checks and explicit session deletion. Integration with a live configured Firebase project remains pending.
-- [ ] Receiver approval, file metadata validation and SHA-256 verification integrated with remote transport.
+- [ ] Receiver approval gate and bounded file-manifest codec are implemented and JVM-tested, but are not yet wired into the DataChannel file-transfer pipeline; SHA-256 file streaming verification remains pending.
 - [ ] Reconnect/resume behavior designed and tested for remote sessions.
 - [ ] STUN connectivity tested on different networks.
 - [ ] TURN fallback decision made separately; any cost must be disclosed before enabling.
