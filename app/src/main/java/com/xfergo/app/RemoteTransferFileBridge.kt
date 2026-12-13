@@ -157,8 +157,8 @@ internal class RemoteTransferFileBridge(
         }
         io.execute {
             try {
-                val sources = files.filter { it.size > 0L }
-                require(sources.isNotEmpty()) { "Empty files cannot be sent in this transfer" }
+                val sources = files
+                require(sources.isNotEmpty()) { "Choose at least one file to send" }
                 require(sources.size <= RemoteTransferManifest.MAX_FILES) { "Select no more than 100 files" }
                 val transferId = UUID.randomUUID().toString()
                 val entries = sources.map { source ->
