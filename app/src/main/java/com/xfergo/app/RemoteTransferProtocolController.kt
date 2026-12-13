@@ -1,6 +1,7 @@
 package com.xfergo.app
 
 import java.nio.ByteBuffer
+import java.security.MessageDigest
 
 /**
  * Enforces manifest -> explicit receiver approval -> ordered bounded chunks -> completion.
@@ -27,6 +28,7 @@ internal class RemoteTransferProtocolController(
     private var senderApproved = false
     private val sentOffsets = mutableMapOf<Int, Long>()
     private val receivedOffsets = mutableMapOf<Int, Long>()
+    private val receivedDigests = mutableMapOf<Int, MessageDigest>()
 
     @Synchronized
     fun sendManifest(value: RemoteTransferManifest.Manifest): Boolean {
@@ -84,8 +86,14 @@ internal class RemoteTransferProtocolController(
     fun finishReceiving(): Boolean {
         if (role != Role.RECEIVER || state != State.TRANSFERRING || !approvalGate.mayAcceptPayload()) return false
         val current = manifest ?: return fail("Remote file manifest is missing")
-        if (current.files.indices.any { index -> (receivedOffsets[index] ?: 0L) != current.files[index].size }) {
-            return fail("Remote transfer cannot complete before every file is fully received")
+        if (current.files.indices.any { index ->
+                val file = current.files[index]
+                val receivedSize = receivedOffsets[index] ?: 0L
+                val digest = receivedDigests[index]?.digest()?.toHex()
+                receivedSize != file.size || digest != file.sha256
+            }
+        ) {
+            return fail("Remote file size or SHA-256 verification failed")
         }
         if (!sendControl(RemoteControlFrame.Message(RemoteControlFrame.Type.COMPLETED, current.transferId))) {
             return fail("Could not confirm remote transfer completion")
@@ -132,6 +140,7 @@ internal class RemoteTransferProtocolController(
                 if (!approvalGate.requestApproval()) return fail("Could not open receiver approval gate")
                 manifest = decoded
                 receivedOffsets.clear()
+                receivedDigests.clear()
                 setState(State.WAITING_FOR_APPROVAL)
                 callbacks.onIncomingManifest(decoded)
             }
@@ -173,6 +182,8 @@ internal class RemoteTransferProtocolController(
         }
         val current = manifest ?: return fail("Remote file manifest is missing")
         if (!validateNextChunk(chunk, current, receivedOffsets)) return false
+        receivedDigests.getOrPut(chunk.fileIndex) { MessageDigest.getInstance("SHA-256") }
+            .update(chunk.payload)
         receivedOffsets[chunk.fileIndex] = chunk.offset + chunk.payload.size
         callbacks.onIncomingChunk(chunk)
         return true
@@ -190,6 +201,8 @@ internal class RemoteTransferProtocolController(
         if (chunk.payload.size.toLong() > file.size - expectedOffset) return fail("Remote chunk exceeds declared file size")
         return true
     }
+
+    private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
 
     private fun sendControl(message: RemoteControlFrame.Message): Boolean =
         runCatching { sendFrame(RemoteControlFrame.encode(message)) }.getOrDefault(false)
