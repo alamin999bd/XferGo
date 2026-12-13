@@ -299,3 +299,11 @@ No keystore, private key or password is committed to the repository. Do not repl
 - [ ] Before enabling remote resume, introduce a stable per-install device identity (for example, an Android Keystore-backed signing key with a public-key fingerprint) and authenticate/exchange that identity during the fresh QR-secret-protected pairing. Persist the stable peer identity in sender and receiver checkpoints; continue using DTLS fingerprint only to identify the current transport connection.
 - [ ] Add tests proving the stable identity survives process restart and new WebRTC PeerConnections, while a different installation is rejected. Keep fresh QR pairing and explicit receiver approval mandatory on every resume.
 - [ ] Do not wire the current ephemeral DTLS fingerprint into durable checkpoint matching; that would make legitimate reconnect behavior unreliable.
+
+
+## Stable remote device identity foundation (2026-12-13)
+- [x] Added a per-install ECDSA P-256 signing identity generated and retained by Android Keystore. The private key is non-exportable; only the encoded public key and SHA-256 public-key fingerprint are exposed.
+- [x] Added bounded challenge-signing and public-key signature-verification primitives. Challenge length, encoded public-key size and signature size are checked before cryptographic verification.
+- [x] Added JVM tests for valid challenge signatures, changed-challenge rejection, malformed/oversized input rejection and stable public-key fingerprint formatting.
+- [ ] The identity is not yet exchanged/authenticated in the QR-secret-protected WebRTC pairing, nor persisted in sender/receiver checkpoint records. Do not enable remote Resume until the authenticated identity handshake and checkpoint binding are integrated.
+- [ ] Run CI for the new Android Keystore identity class and its verification tests; Android Keystore key generation itself still needs physical Android-device verification.
