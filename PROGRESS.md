@@ -242,6 +242,8 @@ No keystore, private key or password is committed to the repository. Do not repl
 - [x] Added `RemoteDurableCheckpointStore` on the remote-resume feature branch. It stores receiver-side partial files and a bounded metadata record in app-private storage.
 - [x] Checkpoint offsets are persisted only after the partial file is flushed with `fsync`; restore truncates uncommitted tails to the last saved offset.
 - [x] Records are bound to the transfer ID, receiver fingerprint and encoded manifest SHA-256. A mismatched receiver or changed manifest is rejected without deleting the valid saved checkpoint.
-- [x] Added unit tests for durable offsets, tail truncation, sequential file order, identity/manifest mismatch and invalid transfer IDs.
-- [ ] Latest CI for this isolated checkpoint-store foundation is running; fix any failures before further work.
+- [x] Added a 10 GiB total retained-partial-data quota, a 20-transfer count limit, and seven-day expiry cleanup.
+- [x] Added unit tests for durable offsets, tail truncation, sequential file order, identity/manifest mismatch, invalid transfer IDs, storage quota and expiry.
+- [x] CI #486 (run ID 49064523436) passed for the preceding checkpoint-store and test-compilation change.
+- [ ] CI #489/#490 exposed a flaky expiry test caused by a 1 ms retention window; the test now uses a stable 60-second window and explicit future cleanup time. Verify the corrected test in the latest CI before proceeding.
 - [ ] This store is not yet connected to the WebRTC DataChannel controller, remote sender staging, reconnect negotiation, fresh QR pairing or per-reconnect receiver approval. Do not claim Internet/remote resume is operational until those integrations and interruption/reconnect tests pass.
