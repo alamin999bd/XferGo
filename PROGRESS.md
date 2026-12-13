@@ -236,3 +236,12 @@ No keystore, private key or password is committed to the repository. Do not repl
 - [x] CI validation was corrected to validate Firebase project_id and Android package identity rather than requiring firebase_url.
 - [ ] Signed Release workflow still needs manual workflow_dispatch and verification of signed APK + Source ZIP.
 - [ ] Physical two-device LAN and cross-network testing remains pending; TURN fallback and remote resume are not implemented.
+
+
+## Remote WebRTC durable checkpoint foundation (2026-12-13)
+- [x] Added `RemoteDurableCheckpointStore` on the remote-resume feature branch. It stores receiver-side partial files and a bounded metadata record in app-private storage.
+- [x] Checkpoint offsets are persisted only after the partial file is flushed with `fsync`; restore truncates uncommitted tails to the last saved offset.
+- [x] Records are bound to the transfer ID, receiver fingerprint and encoded manifest SHA-256. A mismatched receiver or changed manifest is rejected without deleting the valid saved checkpoint.
+- [x] Added unit tests for durable offsets, tail truncation, sequential file order, identity/manifest mismatch and invalid transfer IDs.
+- [ ] Latest CI for this isolated checkpoint-store foundation is running; fix any failures before further work.
+- [ ] This store is not yet connected to the WebRTC DataChannel controller, remote sender staging, reconnect negotiation, fresh QR pairing or per-reconnect receiver approval. Do not claim Internet/remote resume is operational until those integrations and interruption/reconnect tests pass.
