@@ -206,3 +206,15 @@ No keystore, private key or password is committed to the repository. Do not repl
 - [ ] STUN-only connectivity is not guaranteed through every carrier NAT/firewall. TURN fallback is not configured; do not promise universal internet connectivity or introduce a paid relay without approval.
 - [ ] Remote transfer currently restarts from the beginning after a connection loss; remote resume is not implemented.
 - [ ] Cross-network two-device testing, Firebase live-project verification, Android 13 device testing, and final current-code signed Release APK/source artifact remain pending. The older signed Release workflow result above is not the final build for this remote-transfer update.
+
+## Latest implementation and CI update (2026-12-13)
+- [x] Added Bengali Firebase setup instructions in `FIREBASE_SETUP_BN.md`.
+- [x] Optional `XFERGO_FIREBASE_CONFIG_JSON` injection is configured in Android CI and signed Release workflow; when the secret is absent, Firebase configuration is intentionally skipped and remote mode remains unavailable.
+- [x] Verified Android CI Builds #466, #467, #468 and #469: all unit tests, Debug APK builds, Debug APK artifact uploads, Source ZIP packaging and Source ZIP uploads succeeded.
+- [x] Updated signed Release workflow to package and upload `XferGo-source.zip` alongside the signed Release APK.
+- [ ] Push-triggered CI for the latest Release workflow/source-ZIP change must complete successfully.
+- [ ] Owner must create/configure Firebase project, enable Anonymous Authentication, create Realtime Database, publish the committed restrictive rules and add `XFERGO_FIREBASE_CONFIG_JSON` as a repository Actions secret.
+- [ ] Remote TURN fallback and remote transfer resume are not implemented; direct STUN-only connectivity is not guaranteed across all networks.
+- [ ] Signed Release workflow is manual (`workflow_dispatch`) and must be run from GitHub Actions after Firebase setup if remote transfer is required. The available GitHub connection supports reading workflow runs but does not provide a workflow-dispatch action.
+- [ ] Signed Release APK signature and SHA-256 must be verified for the latest commit; the earlier signed APK is not the final build.
+- [ ] Real two-device, cross-network tests remain pending. Automated CI does not replace physical-device testing.
