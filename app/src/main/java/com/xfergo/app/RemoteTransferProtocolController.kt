@@ -29,6 +29,7 @@ internal class RemoteTransferProtocolController(
     private var senderApproved = false
     private var resumeRequested = false
     private var resumeRequestReceived = false
+    private var resumeNegotiationPending = false
     private val sentOffsets = mutableMapOf<Int, Long>()
     private val receivedOffsets = mutableMapOf<Int, Long>()
     private val receivedDigests = mutableMapOf<Int, MessageDigest>()
@@ -160,6 +161,7 @@ internal class RemoteTransferProtocolController(
                 RemoteControlFrame.Type.RESUME_RESPONSE, current.transferId, payload
             ))
         ) return fail("Could not send receiver resume offsets")
+        resumeNegotiationPending = false
         if (offsets.indices.all { offsets[it] == current.files[it].size }) {
             return finishReceiving()
         }
@@ -221,6 +223,7 @@ internal class RemoteTransferProtocolController(
                     resumeRequestReceived
                 ) return fail("Unexpected remote resume request")
                 resumeRequestReceived = true
+                resumeNegotiationPending = true
                 callbacks.onResumeRequested(manifest ?: return fail("Remote file manifest is missing"))
             }
             RemoteControlFrame.Type.RESUME_RESPONSE -> {
@@ -243,6 +246,9 @@ internal class RemoteTransferProtocolController(
     private fun handleChunk(chunk: RemoteDataFrame.Chunk): Boolean {
         if (role != Role.RECEIVER || state != State.TRANSFERRING || !approvalGate.mayAcceptPayload()) {
             return fail("Remote file data arrived before receiver approval")
+        }
+        if (resumeNegotiationPending) {
+            return fail("Remote file data arrived before receiver resume offsets were verified")
         }
         val current = manifest ?: return fail("Remote file manifest is missing")
         if (!validateNextChunk(chunk, current, receivedOffsets)) return false
