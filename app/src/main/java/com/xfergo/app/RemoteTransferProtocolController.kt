@@ -13,11 +13,12 @@ internal class RemoteTransferProtocolController(
     private val callbacks: Callbacks
 ) {
     enum class Role { SENDER, RECEIVER }
-    enum class State { IDLE, WAITING_FOR_APPROVAL, APPROVED, TRANSFERRING, DECLINED, CANCELLED, COMPLETED, FAILED }
+    enum class State { IDLE, WAITING_FOR_APPROVAL, APPROVED, WAITING_FOR_RESUME, TRANSFERRING, DECLINED, CANCELLED, COMPLETED, FAILED }
 
     interface Callbacks {
         fun onIncomingManifest(manifest: RemoteTransferManifest.Manifest)
         fun onIncomingChunk(chunk: RemoteDataFrame.Chunk)
+        fun onResumeRequested(manifest: RemoteTransferManifest.Manifest)
         fun onStateChanged(state: State)
         fun onError(message: String)
     }
@@ -26,16 +27,19 @@ internal class RemoteTransferProtocolController(
     private var manifest: RemoteTransferManifest.Manifest? = null
     private var state = State.IDLE
     private var senderApproved = false
+    private var resumeRequested = false
+    private var resumeRequestReceived = false
     private val sentOffsets = mutableMapOf<Int, Long>()
     private val receivedOffsets = mutableMapOf<Int, Long>()
     private val receivedDigests = mutableMapOf<Int, MessageDigest>()
 
     @Synchronized
-    fun sendManifest(value: RemoteTransferManifest.Manifest): Boolean {
+    fun sendManifest(value: RemoteTransferManifest.Manifest, resume: Boolean = false): Boolean {
         if (role != Role.SENDER || state != State.IDLE) return false
         val payload = runCatching { RemoteTransferManifest.encode(value) }
             .getOrElse { return fail(it.message ?: "Invalid transfer manifest") }
         manifest = value
+        resumeRequested = resume
         sentOffsets.clear()
         if (!sendControl(RemoteControlFrame.Message(RemoteControlFrame.Type.MANIFEST, value.transferId, payload))) {
             return fail("Could not send remote file manifest")
@@ -131,6 +135,37 @@ internal class RemoteTransferProtocolController(
     @Synchronized
     fun currentState(): State = state
 
+    @Synchronized
+    fun currentSendOffset(fileIndex: Int): Long = sentOffsets[fileIndex] ?: 0L
+
+    /** Called by the approved receiver after it has loaded and re-hashed its durable checkpoint. */
+    @Synchronized
+    fun sendResumeResponse(offsets: List<Long>, digestStates: List<MessageDigest>): Boolean {
+        if (role != Role.RECEIVER || state != State.TRANSFERRING ||
+            !approvalGate.mayAcceptPayload() || !resumeRequestReceived
+        ) return false
+        val current = manifest ?: return fail("Remote file manifest is missing")
+        if (!validateResumeOffsets(offsets, current) || digestStates.size != current.files.size) {
+            return fail("Receiver checkpoint offsets are invalid")
+        }
+        receivedOffsets.clear()
+        receivedDigests.clear()
+        offsets.forEachIndexed { index, offset ->
+            if (offset > 0L) receivedOffsets[index] = offset
+            receivedDigests[index] = digestStates[index]
+        }
+        val payload = runCatching { RemoteControlFrame.encodeResumeOffsets(offsets) }
+            .getOrElse { return fail(it.message ?: "Invalid receiver resume offsets") }
+        if (!sendControl(RemoteControlFrame.Message(
+                RemoteControlFrame.Type.RESUME_RESPONSE, current.transferId, payload
+            ))
+        ) return fail("Could not send receiver resume offsets")
+        if (offsets.indices.all { offsets[it] == current.files[it].size }) {
+            return finishReceiving()
+        }
+        return true
+    }
+
     private fun handleControl(message: RemoteControlFrame.Message): Boolean {
         when (message.type) {
             RemoteControlFrame.Type.MANIFEST -> {
@@ -149,7 +184,15 @@ internal class RemoteTransferProtocolController(
                     manifest?.transferId != message.transferId
                 ) return fail("Unexpected remote approval")
                 senderApproved = true
-                setState(State.APPROVED)
+                if (resumeRequested) {
+                    if (!sendControl(RemoteControlFrame.Message(
+                            RemoteControlFrame.Type.RESUME_REQUEST, message.transferId
+                        ))
+                    ) return fail("Could not request receiver resume offsets")
+                    setState(State.WAITING_FOR_RESUME)
+                } else {
+                    setState(State.APPROVED)
+                }
             }
             RemoteControlFrame.Type.DECLINED -> {
                 if (role != Role.SENDER || state != State.WAITING_FOR_APPROVAL ||
@@ -172,6 +215,25 @@ internal class RemoteTransferProtocolController(
                 val messageText = message.payload.toString(Charsets.UTF_8)
                 return fail("Remote peer: $messageText")
             }
+            RemoteControlFrame.Type.RESUME_REQUEST -> {
+                if (role != Role.RECEIVER || state != State.TRANSFERRING ||
+                    !approvalGate.mayAcceptPayload() || manifest?.transferId != message.transferId ||
+                    resumeRequestReceived
+                ) return fail("Unexpected remote resume request")
+                resumeRequestReceived = true
+                callbacks.onResumeRequested(manifest ?: return fail("Remote file manifest is missing"))
+            }
+            RemoteControlFrame.Type.RESUME_RESPONSE -> {
+                if (role != Role.SENDER || state != State.WAITING_FOR_RESUME ||
+                    !senderApproved || manifest?.transferId != message.transferId
+                ) return fail("Unexpected remote resume response")
+                val current = manifest ?: return fail("Remote file manifest is missing")
+                val offsets = RemoteControlFrame.decodeResumeOffsets(message.payload)
+                if (!validateResumeOffsets(offsets, current)) return fail("Receiver resume offsets do not match the manifest")
+                sentOffsets.clear()
+                offsets.forEachIndexed { index, offset -> if (offset > 0L) sentOffsets[index] = offset }
+                setState(State.TRANSFERRING)
+            }
             RemoteControlFrame.Type.IDENTITY_HELLO, RemoteControlFrame.Type.IDENTITY_PROOF ->
                 return fail("Stable identity frame reached the transfer protocol unexpectedly")
         }
@@ -188,6 +250,25 @@ internal class RemoteTransferProtocolController(
             .update(chunk.payload)
         receivedOffsets[chunk.fileIndex] = chunk.offset + chunk.payload.size
         callbacks.onIncomingChunk(chunk)
+        return true
+    }
+
+    private fun validateResumeOffsets(
+        offsets: List<Long>,
+        current: RemoteTransferManifest.Manifest
+    ): Boolean {
+        if (offsets.size != current.files.size) return false
+        var activeFileSeen = false
+        for (index in offsets.indices) {
+            val offset = offsets[index]
+            val size = current.files[index].size
+            if (offset !in 0L..size) return false
+            if (!activeFileSeen) {
+                if (offset < size) activeFileSeen = true
+            } else if (offset != 0L) {
+                return false
+            }
+        }
         return true
     }
 
