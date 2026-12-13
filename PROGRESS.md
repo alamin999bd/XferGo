@@ -228,3 +228,11 @@ No keystore, private key or password is committed to the repository. Do not repl
 - [ ] Latest signed Release workflow still needs a manual workflow_dispatch run after Firebase setup; verify the resulting APK signature and both Release APK and Source ZIP artifacts.
 - [ ] TURN relay fallback and remote-transfer resume are not implemented. STUN-only direct connectivity may fail on some carrier NAT/firewall networks.
 - [ ] Real two-device LAN and cross-network acceptance tests remain pending. Owner currently has one phone available, so these tests must wait for a second device.
+
+
+## Firebase-configured CI verification (2026-12-13)
+- [x] CI #473 (run ID 49061461555, commit 599e6b1042a1f825d410fe2839694b1c1788af8a) succeeded.
+- [x] Firebase Android config step succeeded; unit tests passed; Debug APK built; Debug APK and Source ZIP artifacts uploaded.
+- [x] CI validation was corrected to validate Firebase project_id and Android package identity rather than requiring firebase_url.
+- [ ] Signed Release workflow still needs manual workflow_dispatch and verification of signed APK + Source ZIP.
+- [ ] Physical two-device LAN and cross-network testing remains pending; TURN fallback and remote resume are not implemented.
