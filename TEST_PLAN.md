@@ -50,7 +50,7 @@ A successful CI run is not evidence that two devices can transfer files successf
 
 ## B. Single-device checks (Samsung Galaxy M12, Android 13)
 
-Latest verified artifacts: CI #585 (commit b71704ab1eec7fe07dcb6829df201617dfebb5b6) completed Unit Tests, Debug APK build/upload, and Source ZIP package/upload successfully. Artifact archives are listed by GitHub; their contents have not been downloaded and independently inspected in this session.
+Latest verified artifacts: CI #593 (commit 5fa97b45609b58d0a0268608533749e9d1125a03) completed Unit Tests, Debug APK build/upload, and Source ZIP package/upload successfully. Artifact archives are listed by GitHub; their contents have not been downloaded and independently inspected in this session.
 
 - [ ] Install APK and launch without a crash.
 - [ ] Home screen navigation opens Send, Receive, Received Files and History.
