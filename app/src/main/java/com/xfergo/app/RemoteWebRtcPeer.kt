@@ -25,6 +25,7 @@ internal class RemoteWebRtcPeer(
         fun onLocalIceCandidate(candidate: IceCandidate)
         fun onConnectionState(state: PeerConnection.IceConnectionState)
         fun onDataChannelState(state: DataChannel.State)
+        fun onRemotePeerFingerprint(fingerprint: String)
         fun onData(bytes: ByteArray)
         fun onError(message: String)
     }
@@ -32,6 +33,8 @@ internal class RemoteWebRtcPeer(
     private val closed = AtomicBoolean(false)
     private val peerConnection: PeerConnection
     @Volatile private var dataChannel: DataChannel? = null
+    @Volatile private var pendingRemoteFingerprint: String? = null
+    private val fingerprintReported = AtomicBoolean(false)
 
     init {
         val factory = getFactory(context.applicationContext)
@@ -53,6 +56,7 @@ internal class RemoteWebRtcPeer(
     fun acceptOfferAndCreateAnswer(offerSdp: String) {
         checkOpen()
         RemoteSessionSecurity.requireValidSdp(offerSdp)
+        pendingRemoteFingerprint = RemoteSdpFingerprint.extractSha256(offerSdp)
         peerConnection.setRemoteDescription(
             sdpObserver(SessionDescription.Type.ANSWER),
             SessionDescription(SessionDescription.Type.OFFER, offerSdp)
@@ -62,6 +66,7 @@ internal class RemoteWebRtcPeer(
     fun acceptAnswer(answerSdp: String) {
         checkOpen()
         RemoteSessionSecurity.requireValidSdp(answerSdp)
+        pendingRemoteFingerprint = RemoteSdpFingerprint.extractSha256(answerSdp)
         peerConnection.setRemoteDescription(
             object : SdpObserverAdapter() {
                 override fun onSetSuccess() = Unit
@@ -117,7 +122,11 @@ internal class RemoteWebRtcPeer(
         channel.registerObserver(object : DataChannel.Observer {
             override fun onBufferedAmountChange(previousAmount: Long) = Unit
             override fun onStateChange() {
-                callbacks.onDataChannelState(channel.state())
+                val state = channel.state()
+                if (state == DataChannel.State.OPEN && fingerprintReported.compareAndSet(false, true)) {
+                    pendingRemoteFingerprint?.let(callbacks::onRemotePeerFingerprint)
+                }
+                callbacks.onDataChannelState(state)
             }
             override fun onMessage(buffer: DataChannel.Buffer) {
                 if (closed.get() || !buffer.binary) {
@@ -134,7 +143,11 @@ internal class RemoteWebRtcPeer(
                 callbacks.onData(data)
             }
         })
-        callbacks.onDataChannelState(channel.state())
+        val initialState = channel.state()
+        if (initialState == DataChannel.State.OPEN && fingerprintReported.compareAndSet(false, true)) {
+            pendingRemoteFingerprint?.let(callbacks::onRemotePeerFingerprint)
+        }
+        callbacks.onDataChannelState(initialState)
     }
 
     private fun sdpObserver(type: SessionDescription.Type): SdpObserver =
