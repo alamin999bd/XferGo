@@ -186,3 +186,23 @@ No keystore, private key or password is committed to the repository. Do not repl
 - [x] Source artifact from successful CI Build #393 downloaded and archive integrity verified; device testing remains pending.
 - [ ] Physical Android 13 / AndroidKeyStore, UI, QR, LAN and two-device acceptance tests remain pending; automated JVM tests do not replace these.
 - [ ] Online/remote transfer remains unimplemented. REMOTE_TRANSFER_PLAN.md requires a selected signaling provider/endpoint and an explicit TURN relay/cost decision; do not embed an unapproved public service or private credentials.
+
+## Internet/remote transfer implementation update (2026-12-13)
+
+- [x] Added Firebase Realtime Database signaling for short-lived offer/answer and role-separated ICE candidate exchange. Firebase is signaling-only; file bytes are not uploaded to Firebase.
+- [x] Added WebRTC PeerConnection and ordered binary DataChannel transport using STUN for direct connectivity attempts.
+- [x] Added temporary QR pairing with random 256-bit session ID and secret, three-minute expiry, and strict SDP/ICE bounds.
+- [x] Added receiver approval, bounded manifest/control frames, sequential file chunks, size validation and SHA-256 verification before completion.
+- [x] Added Android file bridge: selected files are staged in app-private cache, sent after approval, received into the same app-specific Received folder used by the existing Received Files screen, and finalized only after integrity verification.
+- [x] Added Internet Transfer sender/receiver UI with QR scan/display, incoming-file review, explicit approval/decline and transfer progress.
+- [x] Tightened Firebase rules: each record is nested under both the random session ID and one-time secret; host/guest writes are role-scoped; expiry comparisons use epoch seconds converted from Firebase's millisecond server clock.
+- [x] Corrected ICE observer role authorization and added JVM tests for host/guest permissions and missing owner identity.
+- [x] Added optional GitHub Actions secret `XFERGO_FIREBASE_CONFIG_JSON`; Android CI and signed Release workflows can inject the owner's Firebase `google-services.json` at build time without committing it. If absent, Internet Transfer shows a setup-required message and offline LAN continues to work.
+- [x] Added `.gitignore` rules for local Firebase config, Android build output and signing files.
+- [x] Build #448 (commit `b125dbdb`) passed unit tests and Debug APK build with the Internet Transfer UI.
+- [x] Build #449 (commit `fe2f7550`) passed; remote received files were aligned with the existing Received Files directory.
+- [x] Builds #452–#460 passed the role authorization, secret-path, progress, and documentation changes. The latest Firebase rules/Actions-config changes are still going through CI runs #461–#466.
+- [ ] Owner must create Firebase project, enable Anonymous Authentication and Realtime Database, deploy `firebase/database.rules.json`, and add the complete Android config as Actions secret `XFERGO_FIREBASE_CONFIG_JSON`. Do not send passwords or service-account private keys.
+- [ ] STUN-only connectivity is not guaranteed through every carrier NAT/firewall. TURN fallback is not configured; do not promise universal internet connectivity or introduce a paid relay without approval.
+- [ ] Remote transfer currently restarts from the beginning after a connection loss; remote resume is not implemented.
+- [ ] Cross-network two-device testing, Firebase live-project verification, Android 13 device testing, and final current-code signed Release APK/source artifact remain pending. The older signed Release workflow result above is not the final build for this remote-transfer update.
