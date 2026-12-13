@@ -60,6 +60,7 @@ internal class RemoteTransferFileBridge(
     @Volatile private var coordinator: RemoteSessionCoordinator? = null
     @Volatile private var remotePeerFingerprint: String? = null
     @Volatile private var remoteDtlsFingerprint: String? = null
+    @Volatile private var dataChannelOpen = false
     @Volatile private var identityHandshake: RemoteIdentityHandshake? = null
     @Volatile private var protocol: RemoteTransferProtocolController? = null
     @Volatile private var currentManifest: RemoteTransferManifest.Manifest? = null
@@ -89,10 +90,21 @@ internal class RemoteTransferFileBridge(
             }
 
             override fun onDataChannelState(state: org.webrtc.DataChannel.State) {
-                callbacks.onConnectionChanged(state == org.webrtc.DataChannel.State.OPEN)
-                if (state == org.webrtc.DataChannel.State.OPEN) {
+                dataChannelOpen = state == org.webrtc.DataChannel.State.OPEN
+                callbacks.onConnectionChanged(dataChannelOpen)
+                if (dataChannelOpen) {
                     runCatching { identityHandshake?.start() }
                         .onFailure { reportError(it.message ?: "Could not start stable device identity verification") }
+                } else if (state == org.webrtc.DataChannel.State.CLOSED &&
+                    protocol?.currentState() in setOf(
+                        RemoteTransferProtocolController.State.APPROVED,
+                        RemoteTransferProtocolController.State.WAITING_FOR_APPROVAL,
+                        RemoteTransferProtocolController.State.WAITING_FOR_RESUME,
+                        RemoteTransferProtocolController.State.TRANSFERRING,
+                        RemoteTransferProtocolController.State.FINALIZING
+                    )
+                ) {
+                    reportError("Remote connection closed. Incomplete transfer data is retained for a fresh QR pairing.")
                 }
             }
 
@@ -459,6 +471,7 @@ internal class RemoteTransferFileBridge(
 
     private fun checkSenderTransferActive() {
         checkOpen()
+        check(dataChannelOpen) { "Remote DataChannel is closed. Saved transfer is retained for a fresh QR pairing." }
         val current = protocol?.currentState()
         check(current !in setOf(
             RemoteTransferProtocolController.State.CANCELLED,
