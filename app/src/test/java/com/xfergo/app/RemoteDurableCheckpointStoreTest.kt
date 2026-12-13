@@ -50,7 +50,7 @@ class RemoteDurableCheckpointStoreTest {
     }
 
     @Test
-    fun rejectsDifferentReceiverAndChangedManifest() {
+    fun rejectsDifferentLocalIdentityAndChangedManifest() {
         val (root, store) = store()
         try {
             val manifest = manifest()
@@ -112,20 +112,20 @@ class RemoteDurableCheckpointStoreTest {
         try {
             val store = RemoteDurableCheckpointStore(root, maxTransfers = 1, retentionMillis = 60_000L)
             val first = manifest()
-            store.create(first, receiver)
+            store.create(first, localDevice, remotePeer)
             assertThrows(IllegalStateException::class.java) {
-                store.create(manifest(), receiver)
+                store.create(manifest(), localDevice, remotePeer)
             }
             assertEquals(1, store.cleanupExpired(System.currentTimeMillis() + 120_000L))
-            assertNull(store.load(first, receiver))
-            store.create(manifest(), receiver)
+            assertNull(store.load(first, localDevice, remotePeer))
+            store.create(manifest(), localDevice, remotePeer)
         } finally {
             root.deleteRecursively()
         }
     }
 
     @Test
-    fun rejectsMalformedReceiverFingerprint() {
+    fun rejectsMalformedDeviceIdentityFingerprint() {
         val root = Files.createTempDirectory("xfergo-remote-fingerprint-").toFile()
         try {
             val store = RemoteDurableCheckpointStore(root)
@@ -147,7 +147,7 @@ class RemoteDurableCheckpointStoreTest {
                 RemoteTransferManifest.Manifest(
                     UUID.randomUUID().toString(),
                     listOf(RemoteTransferManifest.FileEntry("ok", 1L, sha(byteArrayOf(1))))
-                ), receiver
+                ), localDevice, remotePeer
             ))
         } finally {
             root.deleteRecursively()
