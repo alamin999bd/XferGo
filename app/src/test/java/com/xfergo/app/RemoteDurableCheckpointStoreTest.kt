@@ -56,7 +56,8 @@ class RemoteDurableCheckpointStoreTest {
             val manifest = manifest()
             store.create(manifest, localDevice, remotePeer)
             assertNull(store.load(manifest, "c".repeat(64), remotePeer))
-            assertNotNull("A foreign receiver must not delete the saved checkpoint", store.load(manifest, localDevice, remotePeer))
+            assertNull(store.load(manifest, localDevice, "c".repeat(64)))
+            assertNotNull("A foreign identity must not delete the saved checkpoint", store.load(manifest, localDevice, remotePeer))
             val changed = manifest.copy(files = manifest.files.toMutableList().also {
                 it[0] = it[0].copy(name = "changed.bin")
             })
