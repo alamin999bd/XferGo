@@ -1,6 +1,6 @@
 # XferGo Project Progress
 
-Last updated: 2026-12-12
+Last updated: 2026-12-13
 
 ## Product decisions
 - Android app: XferGo.
@@ -88,7 +88,7 @@ Last updated: 2026-12-12
 - [ ] Online/remote transfer; architecture and provider requirements are documented in REMOTE_TRANSFER_PLAN.md. No provider or credentials are configured.
 - [x] Public Downloads/MediaStore save added for Android 10+; older Android versions use SAF export. Device verification remains pending.
 - [ ] Physical-device verification: install/launch, QR camera scan, NSD discovery, hotspot compatibility, TLS fingerprint mismatch, correct/incorrect PIN, cancel, pause/resume, retry, large files and Received Files operations.
-- [ ] Configure the four XferGo signing secrets in SIGNING_SETUP.md, then run the Signed Android Release workflow.
+- [x] Configured all four XferGo signing secrets and completed Signed Android Release workflow #1, attempt 2 (run ID 49046347988) on 2026-12-13. Build, keystore decode, v2 APK signature verification and artifact upload all succeeded.
 - [ ] Complete two-device acceptance tests in TEST_PLAN.md and fix failures before calling the app production-ready.
 
 ## Release signing secrets
@@ -175,3 +175,14 @@ No keystore, private key or password is committed to the repository. Do not repl
 - [x] Build #377 (commit `849b6fd606764b53eaa81489fdffae4d34ebe5e7`) passed all CI steps: unit tests, Debug APK build, APK artifact upload, Source ZIP packaging and upload.
 - [x] The concurrent TLS loopback tests now cover two pinned peers transferring distinct verified payloads, cancellation isolation, and a simultaneous wrong-fingerprint peer that is rejected without interrupting the trusted sender.
 - [ ] Physical Android 13 / AndroidKeyStore and two-device LAN acceptance remain pending; these cannot be established by JVM loopback CI.
+
+
+## Signed release verification (2026-12-13)
+- [x] Signed Android Release workflow #1, attempt 2 succeeded (run ID 49046347988; commit ed4551eade3f794dfd73a349bce0eb2f5ad71640).
+- [x] All workflow steps passed, including signing-secret validation, private keystore decode, Release APK build, apksigner verification and artifact upload.
+- [x] APK signature verified with APK Signature Scheme v2. Certificate SHA-256: 5d1287e622e6d020d9ac3bf7166e45722a43c8372dc1ab8c88d67a532524693c.
+- [x] Release artifact XferGo-release uploaded (artifact ID 16647514893; 22,440,877 bytes; expires 2027-03-13).
+- [x] Release artifact downloaded for local inspection; ZIP archive integrity verified and APK extracted for delivery.
+- [x] Source artifact from successful CI Build #393 downloaded and archive integrity verified; device testing remains pending.
+- [ ] Physical Android 13 / AndroidKeyStore, UI, QR, LAN and two-device acceptance tests remain pending; automated JVM tests do not replace these.
+- [ ] Online/remote transfer remains unimplemented. REMOTE_TRANSFER_PLAN.md requires a selected signaling provider/endpoint and an explicit TURN relay/cost decision; do not embed an unapproved public service or private credentials.
