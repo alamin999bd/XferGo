@@ -6,7 +6,7 @@ Last updated: 2026-12-13 (remote resume implementation)
 - Android app: XferGo.
 - Target device for later real-device testing: Samsung Galaxy M12, Android 13, 6 GB RAM.
 - LAN transfer must work without internet, API keys, accounts or cloud services.
-- Optional online/remote transfer is separate and may require signaling/relay infrastructure and could incur costs.
+- Optional online/remote transfer uses Firebase signaling and STUN-only WebRTC direct connectivity. TURN relay is not configured; some carrier NAT/firewall combinations may require a relay and could incur costs.
 - No mandatory subscription or advertising planned.
 - Final delivery target: signed Release APK plus source ZIP after available tests pass.
 
@@ -33,7 +33,7 @@ Last updated: 2026-12-13 (remote resume implementation)
 - [x] Received Files manager: browse, open, share, export through Android document picker and delete; shows total received-file size and device available space.
 - [x] Received Files manager can save directly to Downloads/XferGo through MediaStore on Android 10+; Android 8/9 uses the existing document picker export flow. Copying runs off the main thread and failed saves remove the incomplete Downloads item.
 - [x] CI packages Debug APK and Source ZIP artifacts.
-- [x] Stable Release signing configuration and manual signed-release workflow prepared; requires four repository Actions secrets.
+- [x] Stable Release signing configuration and manual signed-release workflow prepared; all four repository Actions secrets are configured. A signed Release workflow succeeded on an earlier commit; the final current commit still needs its own signed Release build after physical acceptance tests.
 - [x] Receive-side filename sanitization preserves Unicode letters/marks (including Bangla), normalizes names to NFC, and blocks path separators/control characters and leading-dot traversal names.
 - [x] Receiver checks available storage before accepting transfer payloads and returns a clear insufficient-space reason to the sender; aggregate file-size overflow is rejected safely.
 - [x] Receiver writes each incoming file to a unique hidden temporary file, flushes it to disk, verifies SHA-256, then renames it to the final filename. Abandoned `.part` files are retained for the seven-day resume window and cleaned only after expiry when the receiver starts.
@@ -45,7 +45,7 @@ Last updated: 2026-12-13 (remote resume implementation)
 - [x] Remote sender saved-session discovery, Resume and Cancel actions are connected to RemoteSenderResumeStore. Resume requires a fresh QR pairing, stable identity verification and fresh receiver approval; the LAN Resume UI remains separate.
 - [x] Remote WebRTC uses its own identity-bound checkpoint format, reconstructs SHA-256 state by re-hashing committed partial bytes, resumes from verified offsets and verifies final size/hash before finalization. The LAN manifest format v3 remains separate.
 - [x] Added LAN/TCP receiver checkpoint coordinator tests. These do not exercise the remote WebRTC transfer path.
-- [x] Added LAN/TCP multi-file recovery tests. Remote WebRTC multi-file resume remains unimplemented.
+- [x] Added LAN/TCP multi-file recovery tests and separate remote WebRTC multi-file resume support, with stable peer identity binding, durable offsets and SHA-256 reconstruction.
 - [x] LAN/TCP and remote WebRTC checkpoint retention are both bounded to seven days, with separate stores and cleanup paths.
 - [x] Integrated negotiated chunk-frame transfer and durable resume into LocalTransferEngine for LAN/TCP. This does not apply to the separate WebRTC remote transfer implementation.
 
@@ -83,7 +83,7 @@ Last updated: 2026-12-13 (remote resume implementation)
 - [x] Extracted the production transfer-admission stage used by LocalTransferEngine immediately after pinned TLS handshake. Added loopback socket tests for valid PIN and versioned-header ACK, invalid PIN rejection, expired QR rejection, foreign/stale QR rejection, and malformed-header rejection without consuming the QR nonce. Build #273 passed all unit tests, Debug APK build, APK artifact upload and Source ZIP packaging/upload. These tests exercise the production admission code over loopback TCP; they do not themselves perform a TLS handshake or receiver UI approval.
 - [x] Added actual loopback TLS socket integration tests with ephemeral RSA/X.509 certificates. Matching pinned SHA-256 fingerprint completes the TLS handshake and exchanges application bytes; mismatched fingerprint is rejected during TLS handshake before app protocol data. Test-only Bouncy Castle dependency is isolated to unit tests. Build #278 passed all unit tests, Debug APK build, APK artifact upload and Source ZIP packaging/upload.
 - [x] Extracted `ReceiverApprovalGate` and wired LocalTransferEngine's production receive path to its one-shot decision. Added six tests for explicit approval, explicit decline, timeout, cancellation, first-decision-wins and concurrent approval/cancel races. Build #285 passed all unit tests, Debug APK build, APK artifact upload and Source ZIP packaging/upload. Three intermediate builds (#282–#284) failed on the temporary refactor (`accepted` local reference); corrected before #285.
-- [ ] Physical AndroidKeyStore identity creation + actual receiver approval UI test on device. Two-device LAN interoperability, low-storage behavior, end-to-end duplicate-name behavior and actual older-APK compatibility remain pending.
+- [ ] Physical Android Keystore identity creation/persistence and actual receiver approval UI test on device. Two-device LAN/remote interoperability, low-storage behavior, end-to-end duplicate-name behavior and actual older-APK compatibility remain pending.
 - [x] Concurrent receiving for up to two senders is implemented and JVM loopback-tested; physical multi-device confirmation remains pending. Group sending to up to 10 receivers remains sequential.
 - [x] Optional Internet/remote transfer implemented with Firebase signaling and WebRTC direct DataChannel (STUN-only). TURN relay is not configured; carrier NAT/firewall may prevent some connections. Physical cross-network acceptance remains pending.
 - [x] Public Downloads/MediaStore save added for Android 10+; older Android versions use SAF export. Device verification remains pending.
@@ -99,14 +99,14 @@ Last updated: 2026-12-13 (remote resume implementation)
 
 No keystore, private key or password is committed to the repository. Do not replace or lose the XferGo keystore after publishing the first signed APK.
 
-## Next implementation task: bounded concurrent receiving
+## Completed implementation: bounded concurrent receiving
 - [x] Inspected the production accept loop, `ReceiverTask`, approval gate and Receive UI. Confirmed the receiver currently handles each accepted socket inline and the UI exposes only one pending approval/progress state.
 - [x] Added `MULTI_RECEIVER_PLAN.md` with a conservative two-active-session limit, bounded admission queue, per-session socket/approval/cancellation/progress ownership, shared PIN lockout, preserved single-use QR replay protection, and staged implementation/test criteria.
 - [x] Added `ReceiverSessionCapacity` (two active permits) and `ReceiverSessionRegistry` with unique session IDs, independent approval gates, per-session socket ownership, isolated cancellation, duplicate-ID protection and shutdown cleanup. JVM tests cover capacity, parallel admission, independent decisions, cancellation isolation, late socket attachment and shutdown.
 - [x] Wired the registry into `LocalTransferEngine` accept loop and exposed per-session callbacks to Receive UI; production socket-dispatch boundary is covered by loopback tests.
 
 ## Known limitations
-- Both devices must currently be connected to the same Wi-Fi/hotspot network.
+- LAN transfer requires both devices on the same Wi-Fi/hotspot network. Optional Internet/remote transfer uses WebRTC STUN-only direct connectivity; it may fail through restrictive carrier NAT/firewalls because no TURN relay is configured.
 - Receiver must keep the Receive screen open and approve each incoming transfer.
 - Up to two incoming sender sessions can be active concurrently; a third accepted connection is rejected while capacity is full.
 - Received files are stored in app-specific external storage; use Export to copy to a public folder.
