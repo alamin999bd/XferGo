@@ -68,9 +68,10 @@ internal class FirebaseRemoteSignaling(
         onError: (Exception) -> Unit
     ) {
         RemoteSessionSecurity.requireValidSdp(answerSdp)
-        readAuthorizedSession(credentials, onError) { _, user ->
-            if (user.uid == sessionsRoot.child(credentials.sessionId).key) {
-                onError(IllegalStateException("Invalid remote session identity"))
+        readAuthorizedSession(credentials, onError) { snapshot, user ->
+            val ownerUid = snapshot.child("ownerUid").getValue(String::class.java)
+            if (ownerUid == user.uid) {
+                onError(IllegalStateException("The session owner cannot publish the guest answer"))
                 return@readAuthorizedSession
             }
             val updates = mapOf<String, Any>(
