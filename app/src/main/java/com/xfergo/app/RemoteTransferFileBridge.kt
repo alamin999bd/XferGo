@@ -252,7 +252,10 @@ internal class RemoteTransferFileBridge(
                             }
                         }
                         RemoteTransferProtocolController.State.FAILED -> reportError("Remote transfer failed validation")
-                        RemoteTransferProtocolController.State.DECLINED -> reportError("Receiver declined the transfer")
+                        RemoteTransferProtocolController.State.DECLINED -> {
+                            if (role == RemoteTransferProtocolController.Role.SENDER) cleanupStaged()
+                            reportError("Receiver declined the transfer")
+                        }
                         RemoteTransferProtocolController.State.CANCELLED -> {
                             if (role == RemoteTransferProtocolController.Role.SENDER) cleanupStaged()
                             else cleanupReceiverCheckpoint()
