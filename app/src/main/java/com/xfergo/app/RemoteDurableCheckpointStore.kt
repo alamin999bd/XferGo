@@ -86,9 +86,10 @@ internal class RemoteDurableCheckpointStore(
         require(payload.size.toLong() <= manifest.files[fileIndex].size - offset) {
             "Remote chunk exceeds declared file size"
         }
-        require(current.offsets.take(fileIndex).all { index ->
-            index == manifest.files[manifest.files.indexOfFirst { it == manifest.files[fileIndex] }]
-        } || fileIndex == 0) { "Invalid remote checkpoint sequence" }
+        require((0 until fileIndex).all { current.offsets[it] == manifest.files[it].size } &&
+            (fileIndex + 1 until manifest.files.size).all { current.offsets[it] == 0L }) {
+            "Remote files must be committed sequentially"
+        }
 
         val partial = current.partialFiles[fileIndex]
         RandomAccessFile(partial, "rw").use { handle ->
