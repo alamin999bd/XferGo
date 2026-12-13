@@ -204,7 +204,7 @@ internal class RemoteTransferFileBridge(
         return RemoteIdentityHandshake(
             role = role,
             identity = localIdentity,
-            sign = RemoteDeviceIdentity::signChallenge,
+            sign = { challenge -> RemoteDeviceIdentity.signChallenge(challenge) },
             sendFrame = { bytes -> coordinator?.sendFrame(bytes) == true },
             onAuthenticated = { fingerprint -> remotePeerFingerprint = fingerprint }
         )
