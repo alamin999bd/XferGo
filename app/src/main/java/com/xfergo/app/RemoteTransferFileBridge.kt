@@ -47,6 +47,8 @@ internal class RemoteTransferFileBridge(
     private val stagedSources = mutableListOf<SourceStager.StagedSource>()
     @Volatile private var coordinator: RemoteSessionCoordinator? = null
     @Volatile private var remotePeerFingerprint: String? = null
+    @Volatile private var remoteDtlsFingerprint: String? = null
+    @Volatile private var identityHandshake: RemoteIdentityHandshake? = null
     @Volatile private var protocol: RemoteTransferProtocolController? = null
     @Volatile private var currentManifest: RemoteTransferManifest.Manifest? = null
     @Volatile private var receiveDirectory: File? = null
@@ -71,22 +73,39 @@ internal class RemoteTransferFileBridge(
 
             override fun onDataChannelState(state: org.webrtc.DataChannel.State) {
                 callbacks.onConnectionChanged(state == org.webrtc.DataChannel.State.OPEN)
+                if (state == org.webrtc.DataChannel.State.OPEN) {
+                    runCatching { identityHandshake?.start() }
+                        .onFailure { reportError(it.message ?: "Could not start stable device identity verification") }
+                }
             }
 
             override fun onRemotePeerFingerprint(fingerprint: String) {
-                // The peer's SDP fingerprint is surfaced only after the encrypted DataChannel opens.
-                // It is retained in memory for the upcoming resume-identity binding step.
-                remotePeerFingerprint = RemoteSdpFingerprint.normalizeSha256(fingerprint)
+                // DTLS fingerprint authenticates only this PeerConnection, never a saved device identity.
+                remoteDtlsFingerprint = RemoteSdpFingerprint.normalizeSha256(fingerprint)
             }
 
             override fun onDataFrame(bytes: ByteArray) {
-                if (!closed.get()) {
-                    val active = protocol ?: return reportError("Remote transfer protocol is not ready")
-                    if (!active.handleIncomingFrame(bytes)) {
-                        if (active.currentState() == RemoteTransferProtocolController.State.FAILED) {
-                            reportError("Remote transfer protocol rejected an incoming frame")
+                if (closed.get()) return
+                val identity = identityHandshake ?: return reportError("Remote identity handshake is not ready")
+                try {
+                    if (!identity.isAuthenticated()) {
+                        if (!identity.consume(bytes)) {
+                            reportError("Remote data arrived before stable device identity authentication")
                         }
+                        return
                     }
+                    if (identity.consume(bytes)) {
+                        reportError("Unexpected repeated remote identity handshake frame")
+                        return
+                    }
+                    val active = protocol ?: return reportError("Remote transfer protocol is not ready")
+                    if (!active.handleIncomingFrame(bytes) &&
+                        active.currentState() == RemoteTransferProtocolController.State.FAILED
+                    ) {
+                        reportError("Remote transfer protocol rejected an incoming frame")
+                    }
+                } catch (error: Exception) {
+                    reportError(error.message ?: "Remote identity verification failed")
                 }
             }
 
@@ -98,6 +117,7 @@ internal class RemoteTransferFileBridge(
         checkOpen()
         check(protocol == null) { "Remote session has already started" }
         protocol = createProtocol(RemoteTransferProtocolController.Role.SENDER)
+        identityHandshake = createIdentityHandshake(RemoteIdentityHandshake.Role.HOST)
         coordinator?.startHost() ?: error("Remote connection is unavailable")
     }
 
@@ -106,6 +126,7 @@ internal class RemoteTransferFileBridge(
         check(protocol == null) { "Remote session has already started" }
         val credentials = RemotePairingQr.parse(payload)
         protocol = createProtocol(RemoteTransferProtocolController.Role.RECEIVER)
+        identityHandshake = createIdentityHandshake(RemoteIdentityHandshake.Role.GUEST)
         coordinator?.joinAsGuest(credentials) ?: error("Remote connection is unavailable")
     }
 
@@ -114,6 +135,9 @@ internal class RemoteTransferFileBridge(
         require(files.isNotEmpty()) { "Choose at least one file to send" }
         require(protocol?.currentState() == RemoteTransferProtocolController.State.IDLE) {
             "A remote transfer is already active or this device is not the sender"
+        }
+        require(identityHandshake?.isAuthenticated() == true) {
+            "Stable remote device identity is not verified yet; wait for secure pairing to finish"
         }
         io.execute {
             try {
@@ -174,6 +198,17 @@ internal class RemoteTransferFileBridge(
     fun declineIncoming(): Boolean = protocol?.declineIncoming() ?: false
 
     fun cancel(): Boolean = protocol?.cancel() ?: false
+
+    private fun createIdentityHandshake(role: RemoteIdentityHandshake.Role) : RemoteIdentityHandshake {
+        val localIdentity = RemoteDeviceIdentity.getOrCreate(appContext)
+        return RemoteIdentityHandshake(
+            role = role,
+            identity = localIdentity,
+            sign = RemoteDeviceIdentity::signChallenge,
+            sendFrame = { bytes -> coordinator?.sendFrame(bytes) == true },
+            onAuthenticated = { fingerprint -> remotePeerFingerprint = fingerprint }
+        )
+    }
 
     private fun createProtocol(role: RemoteTransferProtocolController.Role) =
         RemoteTransferProtocolController(
