@@ -238,12 +238,12 @@ internal class RemoteDurableCheckpointStore(
         return File(root, id)
     }
 
-    private fun recordDirectories() = root.listFiles()?.filter { it.isDirectory && !it.isSymbolicLink } ?: emptyList()
+    private fun recordDirectories() = root.listFiles()?.filter { it.isDirectory && !Files.isSymbolicLink(it.toPath()) } ?: emptyList()
 
     private fun retainedBytes(): Long {
         var total = 0L
         recordDirectories().forEach { directory ->
-            directory.listFiles()?.filter { it.isFile && it.name.endsWith(".part") }?.forEach { file ->
+            directory.listFiles()?.filter { it.isFile && !Files.isSymbolicLink(it.toPath()) && it.name.endsWith(".part") }?.forEach { file ->
                 total = Math.addExact(total, file.length())
             }
         }
