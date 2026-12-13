@@ -749,7 +749,9 @@ class TlsPinningSocketIntegrationTest {
                     val socket = listener.accept() as SSLSocket
                     val dispatched = dispatchAcceptedReceiverSocket(socket, registry, workers) { peer, session ->
                         try {
-                            peer.soTimeout = 15_000
+                            // The test deliberately holds both senders at a barrier for up to 50s.
+                            // Keep the receiver read timeout beyond that barrier to avoid flaky resets.
+                            peer.soTimeout = 60_000
                             (peer as SSLSocket).startHandshake()
                             val input = DataInputStream(BufferedInputStream(peer.inputStream))
                             val output = DataOutputStream(BufferedOutputStream(peer.outputStream))

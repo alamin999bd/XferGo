@@ -194,8 +194,11 @@ private fun RemoteTransferScreen(context: Context, onBack: () -> Unit) {
     var pairingQr by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
     var scanning by remember { mutableStateOf(false) }
     var pendingFiles by remember { mutableStateOf<List<RemoteTransferManifest.FileEntry>>(emptyList()) }
+    var receivingActive by remember { mutableStateOf(false) }
     var selectedFiles by remember { mutableStateOf<List<PickedFile>>(emptyList()) }
     var connected by remember { mutableStateOf(false) }
+    var identityReady by remember { mutableStateOf(false) }
+    var savedTransfers by remember { mutableStateOf<List<RemoteSavedTransferSummary>>(emptyList()) }
     var progress by remember { mutableFloatStateOf(0f) }
     var totalBytes by remember { mutableLongStateOf(0L) }
     var currentBytes by remember { mutableLongStateOf(0L) }
@@ -207,11 +210,13 @@ private fun RemoteTransferScreen(context: Context, onBack: () -> Unit) {
         }
         return RemoteTransferFileBridge(context, configured, object : RemoteTransferFileBridge.Callbacks {
             override fun onPairingReady(payload: String) { MainHandler.post { pairingQr = runCatching { PairingQr.createBitmap(payload) }.getOrNull(); status = "Secure pairing QR is ready. Scan it from the receiving phone." } }
-            override fun onConnectionChanged(isConnected: Boolean) { MainHandler.post { connected = isConnected; status = if (isConnected) "Secure internet connection established." else "Connecting to the other phone…" } }
-            override fun onIncomingRequest(files: List<RemoteTransferManifest.FileEntry>) { MainHandler.post { pendingFiles = files; totalBytes = files.sumOf { it.size }; status = "A phone wants to send ${files.size} file(s). Review and approve before receiving." } }
+            override fun onConnectionChanged(isConnected: Boolean) { MainHandler.post { connected = isConnected; if (!isConnected) identityReady = false; status = if (isConnected) "Secure internet connection established." else "Connecting to the other phone…" } }
+            override fun onIdentityAuthenticated() { MainHandler.post { identityReady = true; status = "Both phones verified their stable device identities." } }
+            override fun onSavedTransfersChanged(transfers: List<RemoteSavedTransferSummary>) { MainHandler.post { savedTransfers = transfers } }
+            override fun onIncomingRequest(files: List<RemoteTransferManifest.FileEntry>) { MainHandler.post { pendingFiles = files; receivingActive = false; totalBytes = files.sumOf { it.size }; status = "A phone wants to send ${files.size} file(s). Review and approve before receiving." } }
             override fun onProgress(sentOrReceived: Long, total: Long) { MainHandler.post { currentBytes = sentOrReceived; if (total > 0L) progress = (sentOrReceived.toDouble() / total).toFloat().coerceIn(0f, 1f) } }
-            override fun onCompleted(receivedFiles: List<File>) { MainHandler.post { pendingFiles = emptyList(); progress = 1f; status = if (receivedFiles.isEmpty()) "Files sent successfully." else "Received ${receivedFiles.size} file(s) in XferGo." } }
-            override fun onError(message: String) { MainHandler.post { status = message } }
+            override fun onCompleted(receivedFiles: List<File>) { MainHandler.post { pendingFiles = emptyList(); receivingActive = false; progress = 1f; savedTransfers = bridge?.pendingSenderTransfers().orEmpty(); status = if (receivedFiles.isEmpty()) "Files sent successfully." else "Received ${receivedFiles.size} file(s) in XferGo." } }
+            override fun onError(message: String) { MainHandler.post { if (role == "join") receivingActive = false; status = message; savedTransfers = bridge?.pendingSenderTransfers().orEmpty() } }
         })
     }
 
@@ -230,40 +235,84 @@ private fun RemoteTransferScreen(context: Context, onBack: () -> Unit) {
             }
         } else if (role == "choose") {
             Text("Send files remotely or join a sender from another network.", color = Muted)
-            Button(onClick = { val created = createBridge(); if (created != null) { bridge = created; role = "host"; runCatching { created.startHost() }.onFailure { status = it.message ?: "Could not start remote session" } } }, modifier = Modifier.fillMaxWidth()) { Text("Create sender session") }
+            Button(onClick = { val created = createBridge(); if (created != null) { bridge = created; savedTransfers = created.pendingSenderTransfers(); identityReady = false; role = "host"; runCatching { created.startHost() }.onFailure { status = it.message ?: "Could not start remote session" } } }, modifier = Modifier.fillMaxWidth()) { Text("Create sender session") }
             OutlinedButton(onClick = { role = "join"; status = "Scan the sender temporary Internet pairing QR."; if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) scanning = true else cameraPermission.launch(Manifest.permission.CAMERA) }, modifier = Modifier.fillMaxWidth()) { Text("Join and receive files") }
         } else if (role == "host") {
             Text("SENDER", color = Cyan, fontWeight = FontWeight.Bold, fontSize = 12.sp)
             if (pairingQr != null) { ComposeImage(bitmap = pairingQr!!.asImageBitmap(), contentDescription = "Remote pairing QR", modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp)); Text("This QR is temporary and contains a one-time pairing secret. Share it only with the intended receiver.", color = Muted, fontSize = 12.sp) } else Text("Preparing secure pairing session…", color = Muted)
-            Button(onClick = { picker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth(), enabled = connected) { Text("Choose files") }
+            if (savedTransfers.isNotEmpty()) {
+                Text("SAVED TRANSFERS", color = Cyan, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                Text("Resume requires a fresh QR pairing and approval on the receiving phone.", color = Muted, fontSize = 12.sp)
+                savedTransfers.forEach { saved ->
+                    Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+                        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(saved.fileNames.joinToString(), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+                            Text("${formatSize(saved.totalBytes)} • ${saved.fileNames.size} file(s)", color = Muted, fontSize = 12.sp)
+                            Button(
+                                onClick = {
+                                    runCatching { bridge?.resumeSavedTransfer(saved.transferId) ?: error("Remote session is unavailable") }
+                                        .onSuccess { status = "Resume request sent. Waiting for receiver approval…" }
+                                        .onFailure { status = it.message ?: "Could not resume saved transfer" }
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                enabled = connected && identityReady && bridge?.canResumeSavedTransfer(saved.transferId) == true
+                            ) { Text("Resume transfer") }
+                            OutlinedButton(
+                                onClick = {
+                                    runCatching { bridge?.cancelSavedTransfer(saved.transferId) ?: false }
+                                        .onSuccess { cancelled ->
+                                            savedTransfers = bridge?.pendingSenderTransfers().orEmpty()
+                                            status = if (cancelled) "Saved transfer cancelled." else "Saved transfer was not found."
+                                        }
+                                        .onFailure { status = it.message ?: "Could not cancel saved transfer" }
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Cancel saved transfer") }
+                        }
+                    }
+                }
+            }
+            Button(onClick = { picker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth(), enabled = connected && identityReady) { Text("Choose files") }
             if (selectedFiles.isNotEmpty()) {
                 Text("${selectedFiles.size} file(s) selected", color = MaterialTheme.colorScheme.onSurface)
                 Button(onClick = {
                     val sources = selectedFiles.map { file -> RemoteTransferFileSource(file.name, file.size) { context.contentResolver.openInputStream(file.uri) ?: error("Cannot open ${file.name}") } }
-                    runCatching { bridge?.sendFiles(sources) ?: error("Remote session is unavailable") }.onFailure { status = it.message ?: "Could not start sending" }
-                    status = "Preparing files and waiting for receiver approval…"
-                }, modifier = Modifier.fillMaxWidth(), enabled = connected) { Text("Send selected files") }
+                    runCatching { bridge?.sendFiles(sources) ?: error("Remote session is unavailable") }
+                        .onSuccess { status = "Preparing files and waiting for receiver approval…" }
+                        .onFailure { status = it.message ?: "Could not start sending" }
+                }, modifier = Modifier.fillMaxWidth(), enabled = connected && identityReady) { Text("Send selected files") }
             }
         } else if (role == "join") {
             Text("RECEIVER", color = Cyan, fontWeight = FontWeight.Bold, fontSize = 12.sp)
             if (scanning) {
-                QrScannerView(modifier = Modifier.fillMaxWidth().height(300.dp), onResult = { raw -> scanning = false; runCatching { val created = createBridge() ?: error("Firebase setup is unavailable"); bridge = created; created.join(raw) }.onSuccess { status = "Pairing request sent. Waiting for sender and connection…" }.onFailure { status = it.message ?: "Invalid remote pairing QR" } }, onError = { error -> scanning = false; status = error })
+                QrScannerView(modifier = Modifier.fillMaxWidth().height(300.dp), onResult = { raw -> scanning = false; runCatching { val created = createBridge() ?: error("Firebase setup is unavailable"); bridge = created; created.join(raw); identityReady = false }.onSuccess { status = "Pairing request sent. Waiting for sender and connection…" }.onFailure { status = it.message ?: "Invalid remote pairing QR" } }, onError = { error -> scanning = false; status = error })
                 OutlinedButton(onClick = { scanning = false }, modifier = Modifier.fillMaxWidth()) { Text("Close scanner") }
             } else if (pendingFiles.isNotEmpty()) {
                 Text("Incoming files", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
                 pendingFiles.forEach { file -> Text("${file.name} • ${formatSize(file.size)}", color = Muted, fontSize = 12.sp) }
                 Text("Total: ${formatSize(totalBytes)}", color = Cyan)
-                Button(onClick = { runCatching { bridge?.approveIncoming() ?: false }.onSuccess { approved -> status = if (approved) "Approved. Receiving files…" else "Could not approve transfer." }.onFailure { status = it.message ?: "Could not prepare storage" } }, modifier = Modifier.fillMaxWidth()) { Text("Approve and receive") }
+                Button(onClick = { runCatching { bridge?.approveIncoming() ?: false } .onSuccess { approved -> if (approved) { receivingActive = true; pendingFiles = emptyList(); status = "Approved. Receiving files…" } else status = "Could not approve transfer." }.onFailure { status = it.message ?: "Could not prepare storage" } }, modifier = Modifier.fillMaxWidth()) { Text("Approve and receive") }
                 OutlinedButton(onClick = { bridge?.declineIncoming(); pendingFiles = emptyList() }, modifier = Modifier.fillMaxWidth()) { Text("Decline") }
             } else {
                 Text("Scan the sender pairing QR to connect.", color = Muted)
                 Button(onClick = { if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) scanning = true else cameraPermission.launch(Manifest.permission.CAMERA) }, modifier = Modifier.fillMaxWidth()) { Text("Scan pairing QR") }
             }
         }
-        if (connected) Text("● SECURE PEER CONNECTION", color = Cyan, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+        if (receivingActive) {
+            OutlinedButton(
+                onClick = {
+                    bridge?.cancel()
+                    receivingActive = false
+                    status = "Receiving cancelled. The saved receiver checkpoint was discarded."
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Cancel receiving") }
+        }
+        if (connected) Text("● PEER CONNECTION OPEN", color = Muted, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+        if (identityReady) Text("● STABLE DEVICE IDENTITY VERIFIED", color = Cyan, fontWeight = FontWeight.Bold, fontSize = 11.sp)
         if (progress > 0f) { LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth(), color = Cyan); Text("${(progress * 100).toInt()}% • ${formatSize(currentBytes)}", color = Muted, fontSize = 12.sp) }
         Text(status, color = Muted)
-        if (bridge != null) OutlinedButton(onClick = { bridge?.cancel(); bridge?.close(); bridge = null; role = "choose"; pairingQr = null; pendingFiles = emptyList(); connected = false; progress = 0f; status = "Remote session closed." }, modifier = Modifier.fillMaxWidth()) { Text("End remote session") }
+        if (bridge != null) OutlinedButton(onClick = { bridge?.close(); bridge = null; role = "choose"; pairingQr = null; pendingFiles = emptyList(); receivingActive = false; connected = false; identityReady = false; savedTransfers = emptyList(); progress = 0f; status = "Remote session closed. Incomplete transfers are saved for resume." }, modifier = Modifier.fillMaxWidth()) { Text("End remote session") }
     }
 }
 @Composable

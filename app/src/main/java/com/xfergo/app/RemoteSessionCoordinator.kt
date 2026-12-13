@@ -22,6 +22,7 @@ internal class RemoteSessionCoordinator(
         fun onHostSessionReady(credentials: RemoteSessionSecurity.Credentials)
         fun onConnectionState(state: PeerConnection.IceConnectionState)
         fun onDataChannelState(state: DataChannel.State)
+        fun onRemotePeerFingerprint(fingerprint: String)
         fun onDataFrame(bytes: ByteArray)
         fun onError(message: String)
     }
@@ -143,6 +144,10 @@ internal class RemoteSessionCoordinator(
 
         override fun onDataChannelState(state: DataChannel.State) {
             callbacks.onDataChannelState(state)
+        }
+
+        override fun onRemotePeerFingerprint(fingerprint: String) {
+            if (!closed.get()) callbacks.onRemotePeerFingerprint(fingerprint)
         }
 
         override fun onData(bytes: ByteArray) {

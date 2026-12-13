@@ -2,8 +2,8 @@ package com.xfergo.app
 
 import android.content.Context
 import java.io.File
+import java.io.FileOutputStream
 import java.io.InputStream
-import java.io.RandomAccessFile
 import java.util.UUID
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -13,6 +13,13 @@ internal data class RemoteTransferFileSource(
     val name: String,
     val size: Long,
     val open: () -> InputStream
+)
+
+internal data class RemoteSavedTransferSummary(
+    val transferId: String,
+    val fileNames: List<String>,
+    val totalBytes: Long,
+    val createdAtMillis: Long
 )
 
 /**
@@ -27,6 +34,8 @@ internal class RemoteTransferFileBridge(
     interface Callbacks {
         fun onPairingReady(payload: String)
         fun onConnectionChanged(connected: Boolean)
+        fun onIdentityAuthenticated() {}
+        fun onSavedTransfersChanged(transfers: List<RemoteSavedTransferSummary>) {}
         fun onIncomingRequest(files: List<RemoteTransferManifest.FileEntry>)
         fun onProgress(sentOrReceived: Long, total: Long)
         fun onCompleted(receivedFiles: List<File>)
@@ -36,14 +45,26 @@ internal class RemoteTransferFileBridge(
     private val appContext = context.applicationContext
     private val closed = AtomicBoolean(false)
     private val io: ExecutorService = Executors.newSingleThreadExecutor()
-    private val stager = SourceStager(appContext.cacheDir)
+    private val senderStreamingStarted = AtomicBoolean(false)
+    private val stager = SourceStager(appContext.filesDir)
+    private val senderResumeStore = RemoteSenderResumeStore(
+        File(appContext.filesDir, "remote-sender-resume"),
+        File(appContext.filesDir, "xfergo-staging")
+    )
+    @Volatile private var persistedSenderTransferId: String? = null
     private val receivedDirectory = File(appContext.getExternalFilesDir(null) ?: appContext.filesDir, "Received")
-    private val partialFiles = mutableMapOf<Int, RandomAccessFile>()
+    private val remoteCheckpointStore = RemoteDurableCheckpointStore(
+        File(receivedDirectory, ".xfergo-remote-checkpoints")
+    )
     private val stagedSources = mutableListOf<SourceStager.StagedSource>()
     @Volatile private var coordinator: RemoteSessionCoordinator? = null
+    @Volatile private var remotePeerFingerprint: String? = null
+    @Volatile private var remoteDtlsFingerprint: String? = null
+    @Volatile private var dataChannelOpen = false
+    @Volatile private var identityHandshake: RemoteIdentityHandshake? = null
     @Volatile private var protocol: RemoteTransferProtocolController? = null
     @Volatile private var currentManifest: RemoteTransferManifest.Manifest? = null
-    @Volatile private var receiveDirectory: File? = null
+    @Volatile private var receiveCheckpoint: RemoteDurableCheckpointStore.Snapshot? = null
     @Volatile private var receiving = false
     @Volatile private var receiveCompleted = false
 
@@ -51,6 +72,11 @@ internal class RemoteTransferFileBridge(
         require(receivedDirectory.exists() || receivedDirectory.mkdirs()) {
             "Could not create XferGo received-files directory"
         }
+        // Finalization copies are disposable; the durable checkpoint remains the recovery source.
+        receivedDirectory.listFiles()?.filter { file ->
+            file.isFile && file.name.matches(Regex("""\.xfergo-final-[0-9a-f-]{36}-[0-9]+\.tmp"""))
+        }?.forEach { runCatching { it.delete() } }
+        remoteCheckpointStore.cleanupExpired()
         coordinator = RemoteSessionCoordinator(appContext, signaling, object : RemoteSessionCoordinator.Callbacks {
             override fun onHostSessionReady(credentials: RemoteSessionSecurity.Credentials) {
                 if (!closed.get()) callbacks.onPairingReady(RemotePairingQr.payload(credentials))
@@ -64,17 +90,51 @@ internal class RemoteTransferFileBridge(
             }
 
             override fun onDataChannelState(state: org.webrtc.DataChannel.State) {
-                callbacks.onConnectionChanged(state == org.webrtc.DataChannel.State.OPEN)
+                dataChannelOpen = state == org.webrtc.DataChannel.State.OPEN
+                callbacks.onConnectionChanged(dataChannelOpen)
+                if (dataChannelOpen) {
+                    runCatching { identityHandshake?.start() }
+                        .onFailure { reportError(it.message ?: "Could not start stable device identity verification") }
+                } else if (state == org.webrtc.DataChannel.State.CLOSED &&
+                    protocol?.currentState() in setOf(
+                        RemoteTransferProtocolController.State.APPROVED,
+                        RemoteTransferProtocolController.State.WAITING_FOR_APPROVAL,
+                        RemoteTransferProtocolController.State.WAITING_FOR_RESUME,
+                        RemoteTransferProtocolController.State.TRANSFERRING,
+                        RemoteTransferProtocolController.State.FINALIZING
+                    )
+                ) {
+                    reportError("Remote connection closed. Incomplete transfer data is retained for a fresh QR pairing.")
+                }
+            }
+
+            override fun onRemotePeerFingerprint(fingerprint: String) {
+                // DTLS fingerprint authenticates only this PeerConnection, never a saved device identity.
+                remoteDtlsFingerprint = RemoteSdpFingerprint.normalizeSha256(fingerprint)
             }
 
             override fun onDataFrame(bytes: ByteArray) {
-                if (!closed.get()) {
-                    val active = protocol ?: return reportError("Remote transfer protocol is not ready")
-                    if (!active.handleIncomingFrame(bytes)) {
-                        if (active.currentState() == RemoteTransferProtocolController.State.FAILED) {
-                            reportError("Remote transfer protocol rejected an incoming frame")
+                if (closed.get()) return
+                val identity = identityHandshake ?: return reportError("Remote identity handshake is not ready")
+                try {
+                    if (!identity.isAuthenticated()) {
+                        if (!identity.consume(bytes)) {
+                            reportError("Remote data arrived before stable device identity authentication")
                         }
+                        return
                     }
+                    if (identity.consume(bytes)) {
+                        reportError("Unexpected repeated remote identity handshake frame")
+                        return
+                    }
+                    val active = protocol ?: return reportError("Remote transfer protocol is not ready")
+                    if (!active.handleIncomingFrame(bytes) &&
+                        active.currentState() == RemoteTransferProtocolController.State.FAILED
+                    ) {
+                        reportError("Remote transfer protocol rejected an incoming frame")
+                    }
+                } catch (error: Exception) {
+                    reportError(error.message ?: "Remote identity verification failed")
                 }
             }
 
@@ -86,6 +146,7 @@ internal class RemoteTransferFileBridge(
         checkOpen()
         check(protocol == null) { "Remote session has already started" }
         protocol = createProtocol(RemoteTransferProtocolController.Role.SENDER)
+        identityHandshake = createIdentityHandshake(RemoteIdentityHandshake.Role.HOST)
         coordinator?.startHost() ?: error("Remote connection is unavailable")
     }
 
@@ -94,6 +155,7 @@ internal class RemoteTransferFileBridge(
         check(protocol == null) { "Remote session has already started" }
         val credentials = RemotePairingQr.parse(payload)
         protocol = createProtocol(RemoteTransferProtocolController.Role.RECEIVER)
+        identityHandshake = createIdentityHandshake(RemoteIdentityHandshake.Role.GUEST)
         coordinator?.joinAsGuest(credentials) ?: error("Remote connection is unavailable")
     }
 
@@ -103,10 +165,13 @@ internal class RemoteTransferFileBridge(
         require(protocol?.currentState() == RemoteTransferProtocolController.State.IDLE) {
             "A remote transfer is already active or this device is not the sender"
         }
+        require(identityHandshake?.isAuthenticated() == true) {
+            "Stable remote device identity is not verified yet; wait for secure pairing to finish"
+        }
         io.execute {
             try {
-                val sources = files.filter { it.size > 0L }
-                require(sources.isNotEmpty()) { "Empty files cannot be sent in this transfer" }
+                val sources = files
+                require(sources.isNotEmpty()) { "Choose at least one file to send" }
                 require(sources.size <= RemoteTransferManifest.MAX_FILES) { "Select no more than 100 files" }
                 val transferId = UUID.randomUUID().toString()
                 val entries = sources.map { source ->
@@ -121,7 +186,14 @@ internal class RemoteTransferFileBridge(
                 }
                 val manifest = RemoteTransferManifest.Manifest(transferId, entries)
                 currentManifest = manifest
-                check(protocol!!.sendManifest(manifest)) { "Could not start remote file transfer" }
+                val peerFingerprint = remotePeerFingerprint
+                    ?: error("Secure remote peer identity is not ready; reconnect before sending")
+                senderResumeStore.save(manifest, peerFingerprint, synchronized(stagedSources) { stagedSources.toList() })
+                persistedSenderTransferId = transferId
+                notifySavedTransfersChanged()
+                // Every remote transfer negotiates committed offsets after receiver approval.
+                // This also handles zero-byte files without waiting for a first data chunk.
+                check(protocol!!.sendManifest(manifest, resume = true)) { "Could not start remote file transfer" }
             } catch (error: Exception) {
                 reportError(error.message ?: "Could not prepare remote files")
                 cleanupStaged()
@@ -129,28 +201,79 @@ internal class RemoteTransferFileBridge(
         }
     }
 
+    fun pendingSenderTransfers(): List<RemoteSavedTransferSummary> =
+        senderResumeStore.loadPendingRecords().map { record ->
+            RemoteSavedTransferSummary(
+                record.transferId,
+                record.sources.map { it.name },
+                record.sources.fold(0L) { total, source -> Math.addExact(total, source.size) },
+                record.createdAtMillis
+            )
+        }
+
+    fun canResumeSavedTransfer(transferId: String): Boolean =
+        !closed.get() && persistedSenderTransferId != transferId &&
+            protocol?.currentState() == RemoteTransferProtocolController.State.IDLE &&
+            identityHandshake?.isAuthenticated() == true
+
+    private fun notifySavedTransfersChanged() {
+        if (!closed.get()) callbacks.onSavedTransfersChanged(pendingSenderTransfers())
+    }
+
+    fun resumeSavedTransfer(transferId: String) {
+        checkOpen()
+        require(protocol?.currentState() == RemoteTransferProtocolController.State.IDLE) {
+            "A remote transfer is already active or this device is not the sender"
+        }
+        require(identityHandshake?.isAuthenticated() == true) {
+            "Verify the new QR pairing before resuming a saved transfer"
+        }
+        val peerFingerprint = remotePeerFingerprint
+            ?: error("Verified remote device identity is unavailable")
+        val restored = senderResumeStore.restore(transferId, peerFingerprint)
+            ?: error("Saved transfer cannot be restored for this device or peer")
+        synchronized(stagedSources) {
+            require(stagedSources.isEmpty()) { "Another staged transfer is already loaded" }
+            stagedSources.addAll(restored.stagedSources)
+        }
+        currentManifest = restored.manifest
+        persistedSenderTransferId = restored.manifest.transferId
+        senderStreamingStarted.set(false)
+        check(protocol?.sendManifest(restored.manifest, resume = true) == true) {
+            "Could not request approval to resume the saved transfer"
+        }
+    }
+
+    fun cancelSavedTransfer(transferId: String): Boolean {
+        checkOpen()
+        if (persistedSenderTransferId == transferId) {
+            protocol?.cancel()
+            cleanupStaged()
+            return true
+        }
+        val deleted = senderResumeStore.delete(transferId, deleteStagedSources = true)
+        notifySavedTransfersChanged()
+        return deleted
+    }
+
     fun approveIncoming(): Boolean {
         checkOpen()
         val manifest = currentManifest ?: return false
         if (!receiving) {
-            val folder = File(receivedDirectory, "Remote-${manifest.transferId}")
-            require(folder.exists() || folder.mkdirs()) { "Could not prepare remote receive folder" }
-            val opened = mutableListOf<RandomAccessFile>()
-            try {
-                manifest.files.forEachIndexed { index, entry ->
-                    val part = File(folder, "${index}-${entry.name}.part")
-                    opened += RandomAccessFile(part, "rw").apply { setLength(0L) }
-                }
-                synchronized(partialFiles) {
-                    opened.forEachIndexed { index, file -> partialFiles[index] = file }
-                }
-                receiveDirectory = folder
-                receiving = true
-            } catch (error: Exception) {
-                opened.forEach { runCatching { it.close() } }
-                folder.deleteRecursively()
-                throw error
+            val localFingerprint = RemoteDeviceIdentity.getOrCreate(appContext).fingerprint
+            val peerFingerprint = remotePeerFingerprint
+                ?: error("Verified remote device identity is unavailable")
+            val snapshot = remoteCheckpointStore.load(manifest, localFingerprint, peerFingerprint)
+                ?: remoteCheckpointStore.create(manifest, localFingerprint, peerFingerprint)
+            val totalBytes = manifest.files.fold(0L) { total, entry -> Math.addExact(total, entry.size) }
+            val committedBytes = snapshot.offsets.fold(0L) { total, offset -> Math.addExact(total, offset) }
+            val requiredRemaining = (totalBytes - committedBytes).coerceAtLeast(0L)
+            val availableBytes = android.os.StatFs(receivedDirectory.absolutePath).availableBytes
+            require(requiredRemaining <= availableBytes) {
+                "Not enough storage to continue. Need $requiredRemaining bytes, available $availableBytes bytes."
             }
+            receiveCheckpoint = snapshot
+            receiving = true
         }
         return protocol?.approveIncoming() ?: false
     }
@@ -158,6 +281,20 @@ internal class RemoteTransferFileBridge(
     fun declineIncoming(): Boolean = protocol?.declineIncoming() ?: false
 
     fun cancel(): Boolean = protocol?.cancel() ?: false
+
+    private fun createIdentityHandshake(role: RemoteIdentityHandshake.Role) : RemoteIdentityHandshake {
+        val localIdentity = RemoteDeviceIdentity.getOrCreate(appContext)
+        return RemoteIdentityHandshake(
+            role = role,
+            identity = localIdentity,
+            sign = { challenge -> RemoteDeviceIdentity.signChallenge(challenge) },
+            sendFrame = { bytes -> coordinator?.sendFrame(bytes) == true },
+            onAuthenticated = { fingerprint ->
+                remotePeerFingerprint = fingerprint
+                if (!closed.get()) callbacks.onIdentityAuthenticated()
+            }
+        )
+    }
 
     private fun createProtocol(role: RemoteTransferProtocolController.Role) =
         RemoteTransferProtocolController(
@@ -170,31 +307,78 @@ internal class RemoteTransferFileBridge(
                 }
 
                 override fun onIncomingChunk(chunk: RemoteDataFrame.Chunk) {
-                    val file = synchronized(partialFiles) { partialFiles[chunk.fileIndex] }
-                        ?: error("Remote destination file is not ready")
-                    file.seek(chunk.offset)
-                    file.write(chunk.payload)
-                    val current = currentManifest ?: return
+                    val current = currentManifest ?: error("Remote manifest is missing")
+                    val localFingerprint = RemoteDeviceIdentity.getOrCreate(appContext).fingerprint
+                    val peerFingerprint = remotePeerFingerprint
+                        ?: error("Verified remote device identity is unavailable")
+                    val snapshot = remoteCheckpointStore.append(
+                        current, localFingerprint, peerFingerprint,
+                        chunk.fileIndex, chunk.offset, chunk.payload
+                    )
+                    receiveCheckpoint = snapshot
                     val completedBefore = current.files.take(chunk.fileIndex).sumOf { it.size }
                     callbacks.onProgress(
                         completedBefore + chunk.offset + chunk.payload.size,
                         current.files.sumOf { it.size }
                     )
-                    val complete = current.files.indices.all { index ->
-                        val destination = synchronized(partialFiles) { partialFiles[index] }
-                        destination != null && destination.length() == current.files[index].size
+                    val complete = snapshot.offsets.indices.all { index ->
+                        snapshot.offsets[index] == current.files[index].size
                     }
-                    if (complete) {
-                        synchronized(partialFiles) { partialFiles.values.forEach { it.fd.sync() } }
-                        if (protocol?.finishReceiving() == true) finalizeReceivedFiles()
+                    if (complete) protocol?.finishReceiving()
+                }
+
+                override fun onResumeRequested(manifest: RemoteTransferManifest.Manifest) {
+                    io.execute {
+                        try {
+                            val snapshot = receiveCheckpoint
+                                ?: error("Approved receiver checkpoint is unavailable")
+                            require(snapshot.transferId == manifest.transferId)
+                            val digestStates = snapshot.partialFiles.mapIndexed { index, file ->
+                                val digest = java.security.MessageDigest.getInstance("SHA-256")
+                                var remaining = snapshot.offsets[index]
+                                file.inputStream().buffered().use { input ->
+                                    val buffer = ByteArray(64 * 1024)
+                                    while (remaining > 0L) {
+                                        val wanted = minOf(buffer.size.toLong(), remaining).toInt()
+                                        val count = input.read(buffer, 0, wanted)
+                                        if (count < 0) error("Saved receiver checkpoint is shorter than its committed offset")
+                                        if (count > 0) {
+                                            digest.update(buffer, 0, count)
+                                            remaining -= count
+                                        } else {
+                                            val single = input.read()
+                                            if (single < 0) error("Saved receiver checkpoint is shorter than its committed offset")
+                                            digest.update(single.toByte())
+                                            remaining--
+                                        }
+                                    }
+                                }
+                                digest
+                            }
+                            check(protocol?.sendResumeResponse(snapshot.offsets, digestStates) == true) {
+                                "Could not return verified receiver resume offsets"
+                            }
+                        } catch (error: Exception) {
+                            reportError(error.message ?: "Could not restore receiver checkpoint")
+                            protocol?.cancel()
+                        }
                     }
                 }
 
                 override fun onStateChanged(state: RemoteTransferProtocolController.State) {
                     when (state) {
-                        RemoteTransferProtocolController.State.APPROVED -> {
-                            if (role == RemoteTransferProtocolController.Role.SENDER) {
+                        RemoteTransferProtocolController.State.APPROVED,
+                        RemoteTransferProtocolController.State.TRANSFERRING -> {
+                            if (role == RemoteTransferProtocolController.Role.SENDER &&
+                                senderStreamingStarted.compareAndSet(false, true)
+                            ) {
                                 io.execute { streamStagedFiles() }
+                            }
+                        }
+                        RemoteTransferProtocolController.State.FINALIZING -> {
+                            if (role == RemoteTransferProtocolController.Role.RECEIVER) {
+                                io.execute { runCatching { finalizeReceivedFiles() }
+                                    .onFailure { reportError(it.message ?: "Could not finalize received files") } }
                             }
                         }
                         RemoteTransferProtocolController.State.COMPLETED -> {
@@ -204,8 +388,15 @@ internal class RemoteTransferFileBridge(
                             }
                         }
                         RemoteTransferProtocolController.State.FAILED -> reportError("Remote transfer failed validation")
-                        RemoteTransferProtocolController.State.DECLINED -> reportError("Receiver declined the transfer")
-                        RemoteTransferProtocolController.State.CANCELLED -> reportError("Remote transfer cancelled")
+                        RemoteTransferProtocolController.State.DECLINED -> {
+                            if (role == RemoteTransferProtocolController.Role.SENDER) cleanupStaged()
+                            reportError("Receiver declined the transfer")
+                        }
+                        RemoteTransferProtocolController.State.CANCELLED -> {
+                            if (role == RemoteTransferProtocolController.Role.SENDER) cleanupStaged()
+                            else cleanupReceiverCheckpoint()
+                            reportError("Remote transfer cancelled")
+                        }
                         else -> Unit
                     }
                 }
@@ -222,10 +413,20 @@ internal class RemoteTransferFileBridge(
             var completedBefore = 0L
             sources.forEachIndexed { index, staged ->
                 staged.file.inputStream().buffered().use { input ->
-                    var offset = 0L
+                    var offset = protocol?.currentSendOffset(index) ?: 0L
+                    require(offset in 0L..staged.size) { "Saved sender offset is outside the staged file" }
+                    var toSkip = offset
+                    while (toSkip > 0L) {
+                        val skipped = input.skip(toSkip)
+                        if (skipped > 0L) toSkip -= skipped
+                        else {
+                            if (input.read() < 0) error("Staged file is shorter than its saved resume offset")
+                            toSkip--
+                        }
+                    }
                     val buffer = ByteArray(RemoteDataFrame.MAX_CHUNK_BYTES)
                     while (offset < staged.size) {
-                        checkOpen()
+                        checkSenderTransferActive()
                         val wanted = minOf(buffer.size.toLong(), staged.size - offset).toInt()
                         var count = 0
                         while (count < wanted) {
@@ -239,7 +440,7 @@ internal class RemoteTransferFileBridge(
                         var accepted = false
                         var attempts = 0
                         while (!accepted && attempts < MAX_SEND_RETRIES) {
-                            checkOpen()
+                            checkSenderTransferActive()
                             accepted = protocol?.sendChunk(chunk) == true
                             if (!accepted) {
                                 attempts++
@@ -254,30 +455,93 @@ internal class RemoteTransferFileBridge(
                 completedBefore += staged.size
             }
         } catch (error: Exception) {
-            reportError(error.message ?: "Remote file sending failed")
-            protocol?.cancel()
+            // A transport failure must preserve the staged session for a fresh QR pairing and explicit approval.
+            // Terminal states already report their own reason through onStateChanged.
+            if (protocol?.currentState() !in setOf(
+                    RemoteTransferProtocolController.State.CANCELLED,
+                    RemoteTransferProtocolController.State.DECLINED,
+                    RemoteTransferProtocolController.State.COMPLETED,
+                    RemoteTransferProtocolController.State.FAILED
+                )
+            ) {
+                reportError(error.message ?: "Remote file sending failed")
+            }
         }
+    }
+
+    private fun checkSenderTransferActive() {
+        checkOpen()
+        check(dataChannelOpen) { "Remote DataChannel is closed. Saved transfer is retained for a fresh QR pairing." }
+        val current = protocol?.currentState()
+        check(current !in setOf(
+            RemoteTransferProtocolController.State.CANCELLED,
+            RemoteTransferProtocolController.State.DECLINED,
+            RemoteTransferProtocolController.State.COMPLETED,
+            RemoteTransferProtocolController.State.FAILED
+        )) { "Remote sender transfer is no longer active" }
     }
 
     private fun finalizeReceivedFiles() {
         val manifest = currentManifest ?: return
-        val folder = receiveDirectory ?: return
+        val snapshot = receiveCheckpoint ?: error("Remote receive checkpoint is missing")
         val output = mutableListOf<File>()
-        synchronized(partialFiles) {
-            manifest.files.forEachIndexed { index, entry ->
-                val handle = partialFiles[index] ?: error("Remote file handle is missing")
-                handle.fd.sync()
-                handle.close()
-                val part = File(folder, "${index}-${entry.name}.part")
-                val target = uniqueTarget(entry.name)
-                require(part.renameTo(target)) { "Could not finalize received file: ${entry.name}" }
-                output += target
+        manifest.files.forEachIndexed { index, entry ->
+            val part = snapshot.partialFiles[index]
+            require(part.isFile && part.length() == entry.size) {
+                "Remote partial file size does not match the manifest"
             }
-            partialFiles.clear()
+            require(hashFile(part) == entry.sha256) {
+                "Remote received file SHA-256 verification failed"
+            }
         }
+        manifest.files.forEachIndexed { index, entry ->
+            val part = snapshot.partialFiles[index]
+            val temporary = File(receivedDirectory, ".xfergo-final-${manifest.transferId}-$index.tmp")
+            val target = uniqueTarget(entry.name)
+            try {
+                part.inputStream().buffered().use { input ->
+                    FileOutputStream(temporary).use { stream ->
+                        input.copyTo(stream, 64 * 1024)
+                        stream.fd.sync()
+                    }
+                }
+                require(temporary.length() == entry.size && hashFile(temporary) == entry.sha256) {
+                    "Finalized copy verification failed for ${entry.name}"
+                }
+                require(temporary.renameTo(target)) { "Could not finalize received file: ${entry.name}" }
+                output += target
+            } catch (error: Exception) {
+                runCatching { temporary.delete() }
+                throw error
+            }
+        }
+        check(protocol?.confirmReceivingCompleted() == true) {
+            "Could not confirm finalized files to the sender"
+        }
+        remoteCheckpointStore.delete(manifest.transferId)
+        receiveCheckpoint = null
         receiveCompleted = true
-        runCatching { folder.delete() }
         callbacks.onCompleted(output)
+    }
+
+    private fun hashFile(file: File): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        file.inputStream().buffered().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                if (count > 0) digest.update(buffer, 0, count)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    private fun cleanupReceiverCheckpoint() {
+        val id = receiveCheckpoint?.transferId ?: currentManifest?.transferId
+        if (id != null) remoteCheckpointStore.delete(id)
+        receiveCheckpoint = null
+        receiving = false
     }
 
     private fun uniqueTarget(name: String): File {
@@ -295,10 +559,18 @@ internal class RemoteTransferFileBridge(
     }
 
     private fun cleanupStaged() {
-        val copy = synchronized(stagedSources) {
-            stagedSources.toList().also { stagedSources.clear() }
+        val transferId = persistedSenderTransferId
+        if (transferId != null) {
+            senderResumeStore.delete(transferId, deleteStagedSources = true)
+            persistedSenderTransferId = null
+        } else {
+            val copy = synchronized(stagedSources) {
+                stagedSources.toList().also { stagedSources.clear() }
+            }
+            copy.forEach { stager.delete(it) }
         }
-        copy.forEach { stager.delete(it) }
+        synchronized(stagedSources) { stagedSources.clear() }
+        notifySavedTransfersChanged()
     }
 
     private fun reportError(message: String) {
@@ -312,12 +584,10 @@ internal class RemoteTransferFileBridge(
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
         io.shutdownNow()
-        synchronized(partialFiles) {
-            partialFiles.values.forEach { runCatching { it.close() } }
-            partialFiles.clear()
-        }
-        cleanupStaged()
-        if (!receiveCompleted) runCatching { receiveDirectory?.deleteRecursively() }
+        // Keep a successfully persisted sender session across Activity/service teardown.
+        // Completion, explicit cancellation or receiver decline removes it instead.
+        if (persistedSenderTransferId == null) cleanupStaged()
+        // Incomplete receiver checkpoints intentionally survive bridge/activity teardown.
         coordinator?.close()
         coordinator = null
     }

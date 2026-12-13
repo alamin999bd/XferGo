@@ -4,6 +4,8 @@ This checklist separates automated build checks from tests that require real And
 
 ## A. Automated CI checks
 
+- [x] Build #603: all 199 unit tests, Debug APK build, Debug APK artifact upload and Source ZIP packaging/upload passed after remote Resume/Cancel UI, session-close preservation, non-blocking TLS cancellation and DataChannel-close recovery changes.
+- [x] Build #578: zero-byte file support, remote process-restart resume integration, two-phase receiver completion acknowledgement, all unit tests, Debug APK build and APK/Source ZIP artifacts passed.
 - [x] Build #138: Debug APK compiles and packages.
 - [x] Build #138: Source ZIP artifact is created and uploaded.
 - [x] Signed Release workflow #1 attempt 2 (run ID 49046347988) completed successfully on 2026-12-13; signing secrets validated, Release APK built, V2 signature verified and artifact uploaded.
@@ -48,7 +50,7 @@ A successful CI run is not evidence that two devices can transfer files successf
 
 ## B. Single-device checks (Samsung Galaxy M12, Android 13)
 
-Latest verified artifacts: Build #390 (commit 8ad18496320a27c4735b58b26af5a9b2f287e5dc) completed Unit Tests, Debug APK build/upload, and Source ZIP package/upload successfully. GitHub reports non-expired XferGo-debug (29,018,111 bytes) and XferGo-source (105,295 bytes) artifacts. Artifact archives are listed by GitHub; their contents have not been downloaded and independently inspected in this session.
+Latest verified artifacts: CI #603 (commit a508093a8d042d9eb3d72ade0569d6b5d945f9ee) completed Unit Tests, Debug APK build/upload, and Source ZIP package/upload successfully. Artifact archives are listed by GitHub; their contents have not been downloaded and independently inspected in this session.
 
 - [ ] Install APK and launch without a crash.
 - [ ] Home screen navigation opens Send, Receive, Received Files and History.
@@ -134,3 +136,34 @@ Do not call the app production-ready until the real-device tests above have been
 - [ ] Install and launch the signed Release APK on Samsung Galaxy M12 / Android 13.
 - [ ] Complete all remaining physical-device and two-device acceptance checks above before describing the app as production-ready.
 - [ ] Remote/Internet transfer is outside the current LAN-only implementation. It requires selecting and configuring a signaling service; TURN relay may incur bandwidth charges. No provider or credentials are configured.
+
+
+## G. Internet/remote WebRTC transfer and resume
+
+### Automated checks
+
+- [x] Stable per-install Android Keystore P-256 identity creation, mutual challenge-response, tampered proof rejection and same-role rejection are covered by JVM tests. Actual Android Keystore persistence still needs a physical device.
+- [x] Stable peer public-key fingerprints are used for sender and receiver checkpoint binding; per-connection DTLS fingerprints are transport-only.
+- [x] Receiver checkpoint tests cover fsync-before-offset commit, store recreation, local/remote identity mismatch rejection, expiry and staged-file integrity.
+- [x] Sender store tests cover process-restart discovery, staged-source size/SHA-256 verification, peer identity mismatch rejection and zero-byte source restore.
+- [x] Remote protocol tests cover fresh receiver approval before RESUME_REQUEST, no sender chunks before offset response, receiver payload blocking during offset negotiation, bounded offset frames, sequential offset validation and finalization acknowledgement.
+- [x] End-to-end JVM integration test simulates interruption after a committed chunk, recreates sender/receiver stores and controllers, re-pairs, re-approves, resumes at the committed offset, verifies full SHA-256 and confirms sender staging remains until receiver completion acknowledgement.
+- [x] Zero-byte remote files complete through offset negotiation without sending data chunks.
+- [x] Receiver finalization copies and re-verifies files before sending COMPLETED; abandoned temporary finalization copies are cleaned on next startup.
+- [x] Saved sender transfers have Resume and Cancel controls. Ending a remote session closes the connection but preserves incomplete sender/receiver checkpoints; explicit Cancel discards them.
+- [x] CI #603 passed all 199 unit tests, Debug APK build, APK artifact upload and Source ZIP packaging/upload, including non-blocking TLS cancellation and DataChannel-close recovery tests.
+
+### Physical-device checks still pending
+
+- [ ] Pair two physical Android phones using a fresh QR; verify stable identity exchange before any file manifest is accepted.
+- [ ] Receiver must see the file list and explicitly approve before resume negotiation or payload data.
+- [ ] Send files across same Wi-Fi, hotspot and different Internet networks. Record which carrier/NAT combinations fail with STUN-only direct connectivity.
+- [ ] Interrupt after a committed chunk, close/reopen sender app, create a fresh QR session, re-verify the same receiver identity, approve on receiver and confirm transfer continues from committed offset.
+- [ ] Repeat with receiver app process killed/reopened; confirm Android Keystore identity persists and saved checkpoint restores.
+- [ ] Change/reinstall one device identity and verify old checkpoints are rejected safely.
+- [ ] Cancel a saved sender transfer and verify staged source files and metadata are deleted.
+- [ ] End a remote session without Cancel and verify incomplete sender staging/receiver checkpoint are retained for the next fresh pairing.
+- [ ] Send zero-byte, small, large, multi-file and duplicate-name batches; verify final names, sizes and SHA-256.
+- [ ] Test low-storage rejection before payload transfer and storage exhaustion during transfer.
+- [ ] Verify receiver decline, sender cancel, receiver cancel, transport disconnect, QR expiry and reconnect behavior.
+- [ ] Test restrictive carrier NAT/firewall behavior. Do not assume all Internet networks work without a TURN relay.

@@ -1,6 +1,7 @@
 package com.xfergo.app
 
 import java.io.Closeable
+import java.net.Socket
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.*
@@ -170,4 +171,30 @@ class ReceiverSessionRegistryTest {
             assertNull("Closed registry must reject new sessions", registry.open())
         }
     }
+    private class BlockingSocket : Socket() {
+        val closeStarted = CountDownLatch(1)
+        val releaseClose = CountDownLatch(1)
+        override fun close() {
+            closeStarted.countDown()
+            releaseClose.await(2, TimeUnit.SECONDS)
+        }
+    }
+
+    @Test
+    fun cancellingSocketDoesNotWaitForTlsCloseToFinish() {
+        val registry = ReceiverSessionRegistry()
+        val session = registry.open("blocking-close")!!
+        val socket = BlockingSocket()
+        session.attachSocket(socket)
+
+        val startedAt = System.nanoTime()
+        assertTrue(session.cancel())
+        val elapsedMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt)
+        assertTrue("Cancellation must not wait for SSLSocket.close()", elapsedMillis < 500L)
+        assertTrue("Socket close should run asynchronously", socket.closeStarted.await(1, TimeUnit.SECONDS))
+        socket.releaseClose.countDown()
+        registry.finish(session.id)
+        registry.close()
+    }
+
 }

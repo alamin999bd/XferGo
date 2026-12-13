@@ -161,6 +161,9 @@ object LocalTransferEngine {
     ) {
         val input = DataInputStream(BufferedInputStream(socket.getInputStream()))
         val output = DataOutputStream(BufferedOutputStream(socket.getOutputStream()))
+        fun checkSessionActive() {
+            if (session.isCancelled()) throw InterruptedException("Receive session cancelled")
+        }
         val protocolHeader = TransferAdmission.authenticate(
             input = input,
             output = output,
@@ -265,6 +268,7 @@ object LocalTransferEngine {
         val resumeOffset = resumeInspection?.response?.takeIf { it.decision == ResumeHandshake.Decision.RESUME }?.offset ?: 0L
         if (resumeFileIndex != null) totalReceived = entries.take(resumeFileIndex).sumOf { it.size } + resumeOffset
         for ((fileIndex, entry) in entries.withIndex()) {
+            checkSessionActive()
             if (resumeFileIndex != null && fileIndex < resumeFileIndex) continue
             var fileReceived = if (fileIndex == resumeFileIndex) resumeOffset else 0L
             val safeName = safeReceivedFileName(entry.name)
@@ -314,7 +318,9 @@ object LocalTransferEngine {
                 if (chunkWriter != null) {
                     var remaining = entry.size - fileReceived
                     while (remaining > 0L) {
+                        checkSessionActive()
                         val frame = TransferChunkFrame.read(input)
+                        checkSessionActive()
                         require(frame.transferId == negotiatedTransferId) { "Chunk belongs to a different transfer" }
                         require(frame.fileIndex == fileIndex) { "Chunk file index mismatch" }
                         require(frame.offset == fileReceived) { "Chunk offset mismatch" }
@@ -338,7 +344,9 @@ object LocalTransferEngine {
                         BufferedOutputStream(rawOut, BUFFER_SIZE).use { fileOut ->
                             var remaining = entry.size
                             while (remaining > 0L) {
+                                checkSessionActive()
                                 val read = input.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
+                                checkSessionActive()
                                 require(read > 0) { "Connection ended before file completed" }
                                 fileOut.write(buffer, 0, read)
                                 digest.update(buffer, 0, read)
@@ -358,11 +366,14 @@ object LocalTransferEngine {
                         }
                     }
                 }
+                checkSessionActive()
                 val senderDigest = ByteArray(32)
                 input.readFully(senderDigest)
+                checkSessionActive()
                 require(MessageDigest.isEqual(digest.digest(), senderDigest)) {
                     "Integrity check failed for ${entry.name}"
                 }
+                checkSessionActive()
                 require(temporaryFile.renameTo(target)) { "Could not finalize received file: ${entry.name}" }
                 if (chunkWriter != null) {
                     val completedManifest = resumeStore!!.load(negotiatedTransferId!!)
@@ -384,6 +395,7 @@ object LocalTransferEngine {
                 throw e
             }
         }
+        checkSessionActive()
         onComplete(session.id, saved)
     }
 
