@@ -249,3 +249,8 @@ No keystore, private key or password is committed to the repository. Do not repl
 - [x] CI #491 (run ID 49064965372, commit b610f1c) passed: Firebase config step, all unit tests, Debug APK build, Debug APK artifact upload and Source ZIP artifact upload succeeded.
 - [ ] Latest strict-fingerprint validation and progress-document commits are still undergoing their own CI checks; confirm the newest run before declaring this checkpoint foundation green.
 - [ ] This store is not yet connected to the WebRTC DataChannel controller, remote sender staging, reconnect negotiation, fresh QR pairing or per-reconnect receiver approval. Do not claim Internet/remote resume is operational until those integrations and interruption/reconnect tests pass.
+
+## Remote DTLS peer-identity groundwork (2026-12-13)
+- [x] Added a bounded SDP parser for the remote WebRTC SHA-256 DTLS certificate fingerprint. It rejects missing, malformed, oversized or conflicting fingerprints and normalizes the identity.
+- [x] Added unit tests for extraction, repeated media-level fingerprints, conflicting identities, malformed values and SDP size bounds.
+- [ ] Next integration step: expose the verified remote SDP fingerprint from the WebRTC signaling layer and bind remote sender/receiver resume records to that identity. Parsing alone does not authenticate a peer and remote resume is not yet operational.
