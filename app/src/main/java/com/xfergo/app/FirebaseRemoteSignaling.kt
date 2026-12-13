@@ -1,0 +1,250 @@
+package com.xfergo.app
+
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.database.ChildEventListener
+import com.google.firebase.database.DataSnapshot
+import com.google.firebase.database.DatabaseError
+import com.google.firebase.database.DatabaseReference
+import com.google.firebase.database.ValueEventListener
+
+/**
+ * Firebase is a signaling channel only. No file bytes or filenames are written here.
+ * The Firebase DatabaseReference must be supplied by the app only after Firebase is configured.
+ */
+internal class FirebaseRemoteSignaling(
+    private val auth: FirebaseAuth,
+    private val sessionsRoot: DatabaseReference
+) {
+    data class Offer(val sdp: String, val expiresAtEpochSeconds: Long, val ownerUid: String)
+    data class IceCandidate(val sdp: String, val sdpMid: String?, val sdpMLineIndex: Int)
+    enum class PeerRole { HOST, GUEST }
+
+    interface Subscription { fun close() }
+
+    fun createSession(
+        credentials: RemoteSessionSecurity.Credentials,
+        offerSdp: String,
+        onComplete: () -> Unit,
+        onError: (Exception) -> Unit
+    ) {
+        RemoteSessionSecurity.requireValidSession(
+            credentials.sessionId, credentials.secret, credentials.expiresAtEpochSeconds
+        )
+        RemoteSessionSecurity.requireValidSdp(offerSdp)
+        withUser(onError) { user ->
+            val record = mapOf(
+                "ownerUid" to user.uid,
+                "secretHash" to RemoteSessionSecurity.hashSecret(credentials.secret),
+                "createdAt" to System.currentTimeMillis() / 1000L,
+                "expiresAt" to credentials.expiresAtEpochSeconds,
+                "offerSdp" to offerSdp
+            )
+            sessionsRoot.child(credentials.sessionId).setValue(record)
+                .addOnSuccessListener { onComplete() }
+                .addOnFailureListener { onError(it) }
+        }
+    }
+
+    fun joinSession(
+        credentials: RemoteSessionSecurity.Credentials,
+        onOffer: (Offer) -> Unit,
+        onError: (Exception) -> Unit
+    ) {
+        readAuthorizedSession(credentials, onError) { snapshot, _ ->
+            val sdp = snapshot.child("offerSdp").getValue(String::class.java)
+                ?: return@readAuthorizedSession onError(IllegalStateException("Remote offer is missing"))
+            val ownerUid = snapshot.child("ownerUid").getValue(String::class.java)
+                ?: return@readAuthorizedSession onError(IllegalStateException("Remote session owner is missing"))
+            RemoteSessionSecurity.requireValidSdp(sdp)
+            onOffer(Offer(sdp, credentials.expiresAtEpochSeconds, ownerUid))
+        }
+    }
+
+    fun publishAnswer(
+        credentials: RemoteSessionSecurity.Credentials,
+        answerSdp: String,
+        onComplete: () -> Unit,
+        onError: (Exception) -> Unit
+    ) {
+        RemoteSessionSecurity.requireValidSdp(answerSdp)
+        readAuthorizedSession(credentials, onError) { _, user ->
+            if (user.uid == sessionsRoot.child(credentials.sessionId).key) {
+                onError(IllegalStateException("Invalid remote session identity"))
+                return@readAuthorizedSession
+            }
+            val updates = mapOf<String, Any>(
+                "answerSdp" to answerSdp,
+                "guestUid" to user.uid
+            )
+            sessionsRoot.child(credentials.sessionId).updateChildren(updates)
+                .addOnSuccessListener { onComplete() }
+                .addOnFailureListener { onError(it) }
+        }
+    }
+
+    fun observeAnswer(
+        credentials: RemoteSessionSecurity.Credentials,
+        onAnswer: (String) -> Unit,
+        onError: (Exception) -> Unit,
+        onReady: (Subscription) -> Unit
+    ) {
+        readAuthorizedSession(credentials, onError) { snapshot, user ->
+            val ownerUid = snapshot.child("ownerUid").getValue(String::class.java)
+            if (ownerUid != user.uid) {
+                onError(IllegalStateException("Only the session owner can wait for its answer"))
+                return@readAuthorizedSession
+            }
+            val ref = sessionsRoot.child(credentials.sessionId).child("answerSdp")
+            val listener = object : ValueEventListener {
+                override fun onDataChange(value: DataSnapshot) {
+                    val answer = value.getValue(String::class.java) ?: return
+                    runCatching { RemoteSessionSecurity.requireValidSdp(answer) }
+                        .onSuccess { onAnswer(answer) }
+                        .onFailure { onError(IllegalArgumentException(it.message ?: "Invalid remote answer")) }
+                }
+                override fun onCancelled(error: DatabaseError) { onError(error.toException()) }
+            }
+            ref.addValueEventListener(listener)
+            onReady(object : Subscription { override fun close() { ref.removeEventListener(listener) } })
+        }
+    }
+
+    fun publishIceCandidate(
+        credentials: RemoteSessionSecurity.Credentials,
+        role: PeerRole,
+        candidate: IceCandidate,
+        onComplete: () -> Unit,
+        onError: (Exception) -> Unit
+    ) {
+        RemoteSessionSecurity.requireValidIceCandidate(candidate.sdp)
+        require(candidate.sdpMLineIndex >= 0) { "Invalid ICE media-line index" }
+        readAuthorizedSession(credentials, onError) { snapshot, user ->
+            val ownerUid = snapshot.child("ownerUid").getValue(String::class.java)
+            if (role == PeerRole.HOST && ownerUid != user.uid) {
+                onError(IllegalStateException("Only the session owner can publish host ICE candidates"))
+                return@readAuthorizedSession
+            }
+            if (role == PeerRole.GUEST && ownerUid == user.uid) {
+                onError(IllegalStateException("Session owner cannot publish guest ICE candidates"))
+                return@readAuthorizedSession
+            }
+            val path = if (role == PeerRole.HOST) "hostCandidates" else "guestCandidates"
+            val value = mapOf(
+                "candidate" to candidate.sdp,
+                "sdpMid" to candidate.sdpMid,
+                "sdpMLineIndex" to candidate.sdpMLineIndex
+            )
+            sessionsRoot.child(credentials.sessionId).child(path).push().setValue(value)
+                .addOnSuccessListener { onComplete() }
+                .addOnFailureListener { onError(it) }
+        }
+    }
+
+    fun observeIceCandidates(
+        credentials: RemoteSessionSecurity.Credentials,
+        remoteRole: PeerRole,
+        onCandidate: (IceCandidate) -> Unit,
+        onError: (Exception) -> Unit,
+        onReady: (Subscription) -> Unit
+    ) {
+        readAuthorizedSession(credentials, onError) { snapshot, user ->
+            val ownerUid = snapshot.child("ownerUid").getValue(String::class.java)
+            if ((remoteRole == PeerRole.HOST && ownerUid != user.uid) ||
+                (remoteRole == PeerRole.GUEST && ownerUid == user.uid)
+            ) {
+                onError(IllegalStateException("Remote ICE role does not match this device"))
+                return@readAuthorizedSession
+            }
+            val path = if (remoteRole == PeerRole.HOST) "hostCandidates" else "guestCandidates"
+            val ref = sessionsRoot.child(credentials.sessionId).child(path)
+            val listener = object : ChildEventListener {
+                override fun onChildAdded(value: DataSnapshot, previousChildName: String?) {
+                    val sdp = value.child("candidate").getValue(String::class.java) ?: return
+                    val mid = value.child("sdpMid").getValue(String::class.java)
+                    val line = value.child("sdpMLineIndex").getValue(Int::class.javaObjectType) ?: return
+                    runCatching {
+                        RemoteSessionSecurity.requireValidIceCandidate(sdp)
+                        require(line >= 0)
+                        IceCandidate(sdp, mid, line)
+                    }.onSuccess(onCandidate)
+                        .onFailure { onError(IllegalArgumentException(it.message ?: "Invalid remote ICE candidate")) }
+                }
+                override fun onChildChanged(snapshot: DataSnapshot, previousChildName: String?) = Unit
+                override fun onChildRemoved(snapshot: DataSnapshot) = Unit
+                override fun onChildMoved(snapshot: DataSnapshot, previousChildName: String?) = Unit
+                override fun onCancelled(error: DatabaseError) { onError(error.toException()) }
+            }
+            ref.addChildEventListener(listener)
+            onReady(object : Subscription { override fun close() { ref.removeEventListener(listener) } })
+        }
+    }
+
+    fun deleteSession(
+        credentials: RemoteSessionSecurity.Credentials,
+        onComplete: () -> Unit,
+        onError: (Exception) -> Unit
+    ) {
+        readAuthorizedSession(credentials, onError) { snapshot, user ->
+            val ownerUid = snapshot.child("ownerUid").getValue(String::class.java)
+            if (ownerUid != user.uid) {
+                onError(IllegalStateException("Only the session owner can delete this signaling session"))
+                return@readAuthorizedSession
+            }
+            sessionsRoot.child(credentials.sessionId).removeValue()
+                .addOnSuccessListener { onComplete() }
+                .addOnFailureListener { onError(it) }
+        }
+    }
+
+    private fun readAuthorizedSession(
+        credentials: RemoteSessionSecurity.Credentials,
+        onError: (Exception) -> Unit,
+        onSnapshot: (DataSnapshot, FirebaseUser) -> Unit
+    ) {
+        try {
+            RemoteSessionSecurity.requireValidSession(
+                credentials.sessionId, credentials.secret, credentials.expiresAtEpochSeconds
+            )
+        } catch (error: Exception) {
+            onError(error)
+            return
+        }
+        withUser(onError) { user ->
+            sessionsRoot.child(credentials.sessionId).get()
+                .addOnSuccessListener { snapshot ->
+                    if (!snapshot.exists()) {
+                        onError(IllegalStateException("Remote pairing session was not found"))
+                        return@addOnSuccessListener
+                    }
+                    val expiry = snapshot.child("expiresAt").getValue(Long::class.javaObjectType)
+                    val hash = snapshot.child("secretHash").getValue(String::class.java)
+                    if (expiry == null || !RemoteSessionSecurity.isValidExpiry(expiry) ||
+                        hash == null || !RemoteSessionSecurity.constantTimeEquals(
+                            hash, RemoteSessionSecurity.hashSecret(credentials.secret)
+                        )
+                    ) {
+                        onError(IllegalStateException("Remote pairing session is invalid or expired"))
+                        return@addOnSuccessListener
+                    }
+                    onSnapshot(snapshot, user)
+                }
+                .addOnFailureListener { onError(it) }
+        }
+    }
+
+    private fun withUser(onError: (Exception) -> Unit, action: (FirebaseUser) -> Unit) {
+        val current = auth.currentUser
+        if (current != null) {
+            action(current)
+            return
+        }
+        auth.signInAnonymously()
+            .addOnSuccessListener { result ->
+                val user = result.user
+                if (user == null) onError(IllegalStateException("Firebase anonymous sign-in returned no user"))
+                else action(user)
+            }
+            .addOnFailureListener { onError(it) }
+    }
+}
