@@ -40,7 +40,8 @@ class RemoteDurableCheckpointStoreTest {
 
             // Simulate bytes written after the last committed checkpoint.
             updated.partialFiles[0].appendBytes(byteArrayOf(9, 9, 9))
-            val restored = store.load(manifest, localDevice, remotePeer)!!
+            val restartedStore = RemoteDurableCheckpointStore(root)
+            val restored = restartedStore.load(manifest, localDevice, remotePeer)!!
             assertEquals(4L, restored.offsets[0])
             assertEquals(4L, restored.partialFiles[0].length())
             assertArrayEquals(firstChunk, restored.partialFiles[0].readBytes())
