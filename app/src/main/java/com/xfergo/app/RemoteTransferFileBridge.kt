@@ -70,6 +70,10 @@ internal class RemoteTransferFileBridge(
         require(receivedDirectory.exists() || receivedDirectory.mkdirs()) {
             "Could not create XferGo received-files directory"
         }
+        // Finalization copies are disposable; the durable checkpoint remains the recovery source.
+        receivedDirectory.listFiles()?.filter { file ->
+            file.isFile && file.name.matches(Regex("""\\.xfergo-final-[0-9a-f-]{36}-[0-9]+\\.tmp"""))
+        }?.forEach { runCatching { it.delete() } }
         remoteCheckpointStore.cleanupExpired()
         coordinator = RemoteSessionCoordinator(appContext, signaling, object : RemoteSessionCoordinator.Callbacks {
             override fun onHostSessionReady(credentials: RemoteSessionSecurity.Credentials) {
