@@ -307,3 +307,15 @@ No keystore, private key or password is committed to the repository. Do not repl
 - [x] Added JVM tests for valid challenge signatures, changed-challenge rejection, malformed/oversized input rejection and stable public-key fingerprint formatting.
 - [ ] The identity is not yet exchanged/authenticated in the QR-secret-protected WebRTC pairing, nor persisted in sender/receiver checkpoint records. Do not enable remote Resume until the authenticated identity handshake and checkpoint binding are integrated.
 - [ ] Run CI for the new Android Keystore identity class and its verification tests; Android Keystore key generation itself still needs physical Android-device verification.
+
+
+## 2026-12-13 — Stable remote identity handshake implementation
+
+- Added bounded WebRTC control-frame types for stable identity hello/proof messages.
+- Added mutual challenge-response using per-install Android Keystore P-256 ECDSA keys. Both sides contribute fresh 256-bit nonces; signatures cover a role-ordered transcript containing both nonces and public keys.
+- Remote peer identity is now the SHA-256 fingerprint of the verified stable public key. The WebRTC DTLS fingerprint is retained separately as a per-connection transport identity and is not used for sender resume records.
+- Remote file sending is blocked until mutual stable identity verification completes. Identity frames are rejected if they reach the file-transfer protocol or arrive after authentication.
+- Added unit tests for mutual authentication, tampered proof rejection, and same-role hello rejection.
+- Public-key verification is restricted to P-256 EC keys.
+- CI validation for this implementation is pending. Android Keystore behavior and real two-device pairing remain unverified on physical devices.
+- Remaining remote resume work: integrate durable receiver checkpoints into the live WebRTC receive path; implement approved resume negotiation and offsets; restore sender staging after process restart; expose saved transfer UI; add end-to-end interruption/reconnect tests.
