@@ -49,26 +49,26 @@ internal class RemoteDurableCheckpointStore(
         require(!directory.exists()) { "A checkpoint already exists for this transfer" }
         if (recordDirectories().size >= maxTransfers) error("Too many saved remote transfers")
         require(directory.mkdirs()) { "Could not create remote checkpoint folder" }
-        val files = manifest.files.indices.map { index ->
-            File(directory, partialName(index)).also {
-                require(it.createNewFile()) { "Could not create remote partial file" }
-            }
-        }
-        val snapshot = Snapshot(
-            manifest.transferId,
-            receiverFingerprint,
-            manifestDigest(manifest),
-            List(manifest.files.size) { 0L },
-            files,
-            System.currentTimeMillis()
-        )
         try {
+            val files = manifest.files.indices.map { index ->
+                File(directory, partialName(index)).also {
+                    require(it.createNewFile()) { "Could not create remote partial file" }
+                }
+            }
+            val snapshot = Snapshot(
+                manifest.transferId,
+                receiverFingerprint,
+                manifestDigest(manifest),
+                List(manifest.files.size) { 0L },
+                files,
+                System.currentTimeMillis()
+            )
             persist(snapshot)
+            return snapshot
         } catch (error: Exception) {
             directory.deleteRecursively()
             throw error
         }
-        return snapshot
     }
 
     /** Write one sequential chunk; the returned offset is durable on disk. */
@@ -81,9 +81,9 @@ internal class RemoteDurableCheckpointStore(
         payload: ByteArray
     ): Snapshot {
         require(payload.isNotEmpty() && payload.size <= RemoteDataFrame.MAX_CHUNK_BYTES)
+        require(fileIndex in manifest.files.indices)
         val current = load(manifest, receiverFingerprint)
             ?: error("No valid saved checkpoint exists")
-        require(fileIndex in manifest.files.indices)
         require(offset == current.offsets[fileIndex]) { "Remote chunk offset is not the committed offset" }
         require(payload.size.toLong() <= manifest.files[fileIndex].size - offset) {
             "Remote chunk exceeds declared file size"
