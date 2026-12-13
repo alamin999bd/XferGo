@@ -306,7 +306,7 @@ No keystore, private key or password is committed to the repository. Do not repl
 - [x] Added bounded challenge-signing and public-key signature-verification primitives. Challenge length, encoded public-key size and signature size are checked before cryptographic verification.
 - [x] Added JVM tests for valid challenge signatures, changed-challenge rejection, malformed/oversized input rejection and stable public-key fingerprint formatting.
 - [x] Identity is mutually exchanged/authenticated in the QR-secret-protected WebRTC pairing. Sender records bind the verified remote public-key fingerprint; receiver checkpoint records bind both local installation and verified remote peer identity.
-- [ ] Run CI for the new Android Keystore identity class and its verification tests; Android Keystore key generation itself still needs physical Android-device verification.
+- [x] CI #515/#516 and later identity/resume CI runs passed the Android Keystore identity class and JVM verification tests; Android Keystore key generation/persistence still needs physical Android-device verification.
 
 
 ## 2026-12-13 — Stable remote identity handshake implementation
@@ -318,7 +318,7 @@ No keystore, private key or password is committed to the repository. Do not repl
 - Added unit tests for mutual authentication, tampered proof rejection, and same-role hello rejection.
 - Public-key verification is restricted to P-256 EC keys.
 - [x] CI #526 passed Unit Tests, Debug APK build, Debug APK artifact upload and Source ZIP artifact upload. Android Keystore behavior and real two-device pairing remain unverified on physical devices.
-- Remaining remote resume work: integrate durable receiver checkpoints into the live WebRTC receive path; implement approved resume negotiation and offsets; restore sender staging after process restart; expose saved transfer UI; add end-to-end interruption/reconnect tests.
+- Subsequent stages completed the live receiver checkpoint path, approved resume negotiation, sender staging restore, saved-transfer Resume/Cancel UI and end-to-end interruption/process-restart tests. See the later sections below for current status.
 
 
 ## 2026-12-13 — Live WebRTC receiver checkpoint integration
@@ -327,8 +327,8 @@ No keystore, private key or password is committed to the repository. Do not repl
 - Each accepted remote chunk is appended through RemoteDurableCheckpointStore; the partial file is fsynced before the committed offset is persisted.
 - Incomplete receiver checkpoints are retained when the bridge/activity closes; explicit cancellation deletes the checkpoint. Expired checkpoints are cleaned during bridge initialization.
 - Completed files are checked against manifest size and SHA-256 before being moved into Received; checkpoint metadata and partial storage are deleted only after finalization.
-- The existing transfer protocol still starts at offset zero and does not yet restore its in-memory digest/offset state. A saved nonzero checkpoint therefore cannot resume yet; do not expose or claim remote Resume until the approval-gated resume negotiation and hash reconstruction are implemented.
-- CI validation for this live-path integration is pending.
+- At this initial checkpoint-integration stage, the protocol did not yet restore its in-memory digest/offset state. That limitation was resolved in the later approval-gated resume implementation documented below; this paragraph is historical, not the current behavior.
+- This live-path integration passed subsequent CI builds; the end-to-end restart/resume flow is verified in CI #598.
 
 
 ## 2026-12-13 — Approval-gated remote resume protocol and sender restore
@@ -340,7 +340,7 @@ No keystore, private key or password is committed to the repository. Do not repl
 - Added saved sender transfer discovery and Resume UI. Resume actions require an open connection and completed stable identity verification; the receiving phone must approve again.
 - Transport interruption no longer triggers an automatic CANCEL that deletes sender staging. Explicit cancellation and receiver decline still clean the saved sender session.
 - Added tests for resume frame bounds, no resume before approval, no sender chunks before the offset response, resumed hash verification and receiver checkpoint store recreation.
-- CI validation for the latest resume protocol/UI changes is pending. Physical two-device reconnect/process-restart acceptance tests remain pending.
+- CI #598 passed the latest resume protocol/UI changes. Physical two-device reconnect/process-restart acceptance tests remain pending.
 
 
 ## Latest remote resume status (2026-12-13)
@@ -357,6 +357,6 @@ No keystore, private key or password is committed to the repository. Do not repl
 - Added an end-to-end JVM integration test that simulates a remote transfer interrupted after a committed chunk, recreates the receiver checkpoint store and sender resume store, performs a fresh manifest/approval/resume-offset exchange, continues from the committed offset, verifies the final SHA-256 and confirms the sender's staged source is retained until receiver completion acknowledgement.
 - Receiver finalization now writes verified copies to temporary output files, verifies size and SHA-256 again, and only then sends COMPLETED to the sender. The durable receiver checkpoint remains the recovery source until that acknowledgement succeeds.
 - Abandoned temporary finalization copies are removed on next bridge startup; durable checkpoint partial files remain available for recovery.
-- CI #578 passed the complete unit-test suite, Debug APK build, APK artifact upload and Source ZIP packaging/upload.
+- CI #598 passed the complete unit-test suite, Debug APK build, APK artifact upload and Source ZIP packaging/upload.
 - Zero-byte files are supported through manifest validation, sender staging restore and approval-gated offset negotiation; controller and sender-store tests cover zero-byte completion and restore.
 - Physical two-device and Android Keystore process-restart acceptance remain pending; STUN-only Internet connectivity is not guaranteed through every carrier NAT/firewall.
