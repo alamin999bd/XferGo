@@ -248,7 +248,7 @@ internal class RemoteSenderResumeStore(
             require(source.name.isNotBlank() && source.name.length <= 240 &&
                 !source.name.contains('/') && !source.name.contains('\\') &&
                 source.name.none { it.code < 32 || it.code == 127 })
-            require(source.size > 0L)
+            require(source.size >= 0L)
             require(source.stagedFileName.matches(STAGED_NAME))
             require(source.sha256Hex.matches(Regex("[0-9a-f]{64}")))
         }
