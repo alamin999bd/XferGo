@@ -35,6 +35,7 @@ internal class RemoteTransferFileBridge(
         fun onPairingReady(payload: String)
         fun onConnectionChanged(connected: Boolean)
         fun onIdentityAuthenticated() {}
+        fun onSavedTransfersChanged(transfers: List<RemoteSavedTransferSummary>) {}
         fun onIncomingRequest(files: List<RemoteTransferManifest.FileEntry>)
         fun onProgress(sentOrReceived: Long, total: Long)
         fun onCompleted(receivedFiles: List<File>)
@@ -197,6 +198,15 @@ internal class RemoteTransferFileBridge(
             )
         }
 
+    fun canResumeSavedTransfer(transferId: String): Boolean =
+        !closed.get() && persistedSenderTransferId != transferId &&
+            protocol?.currentState() == RemoteTransferProtocolController.State.IDLE &&
+            identityHandshake?.isAuthenticated() == true
+
+    private fun notifySavedTransfersChanged() {
+        if (!closed.get()) callbacks.onSavedTransfersChanged(pendingSenderTransfers())
+    }
+
     fun resumeSavedTransfer(transferId: String) {
         checkOpen()
         require(protocol?.currentState() == RemoteTransferProtocolController.State.IDLE) {
@@ -228,7 +238,9 @@ internal class RemoteTransferFileBridge(
             cleanupStaged()
             return true
         }
-        return senderResumeStore.delete(transferId, deleteStagedSources = true)
+        val deleted = senderResumeStore.delete(transferId, deleteStagedSources = true)
+        notifySavedTransfersChanged()
+        return deleted
     }
 
     fun approveIncoming(): Boolean {
@@ -535,6 +547,7 @@ internal class RemoteTransferFileBridge(
             copy.forEach { stager.delete(it) }
         }
         synchronized(stagedSources) { stagedSources.clear() }
+        notifySavedTransfersChanged()
     }
 
     private fun reportError(message: String) {
