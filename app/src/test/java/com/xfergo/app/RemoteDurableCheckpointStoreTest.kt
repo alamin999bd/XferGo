@@ -88,6 +88,42 @@ class RemoteDurableCheckpointStoreTest {
     }
 
     @Test
+    fun enforcesStorageLimitWithoutAdvancingCheckpoint() {
+        val root = Files.createTempDirectory("xfergo-remote-limit-").toFile()
+        try {
+            val store = RemoteDurableCheckpointStore(root, maxRetainedBytes = 3L)
+            val manifest = manifest()
+            store.create(manifest, receiver)
+            assertThrows(IllegalArgumentException::class.java) {
+                store.append(manifest, receiver, 0, 0L, firstBytes)
+            }
+            val unchanged = store.load(manifest, receiver)!!
+            assertEquals(0L, unchanged.offsets[0])
+            assertEquals(0L, unchanged.partialFiles[0].length())
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun removesExpiredCheckpointAndEnforcesTransferCount() {
+        val root = Files.createTempDirectory("xfergo-remote-expiry-").toFile()
+        try {
+            val store = RemoteDurableCheckpointStore(root, maxTransfers = 1, retentionMillis = 1L)
+            val first = manifest()
+            store.create(first, receiver)
+            assertThrows(IllegalStateException::class.java) {
+                store.create(manifest(), receiver)
+            }
+            assertEquals(1, store.cleanupExpired(System.currentTimeMillis() + 10_000L))
+            assertNull(store.load(first, receiver))
+            store.create(manifest(), receiver)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun rejectsUnsafeOrUnknownTransferIds() {
         val (root, store) = store()
         try {
