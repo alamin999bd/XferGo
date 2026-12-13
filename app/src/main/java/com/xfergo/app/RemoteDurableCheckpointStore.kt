@@ -223,8 +223,10 @@ internal class RemoteDurableCheckpointStore(
     }
 
     private fun validateFingerprint(value: String) {
-        require(value.length in 32..128 &&
-            value.all { it.isDigit() || it in 'a'..'f' || it in 'A'..'F' || it == ':' }) {
+        require(
+            value.matches(Regex("(?i)[0-9a-f]{64}")) ||
+                value.matches(Regex("(?i)([0-9a-f]{2}:){31}[0-9a-f]{2}"))
+        ) {
             "Invalid receiver fingerprint"
         }
     }
