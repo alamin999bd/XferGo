@@ -348,5 +348,14 @@ No keystore, private key or password is committed to the repository. Do not repl
 - Stable per-install Android Keystore P-256 identity handshake is integrated into fresh QR-secret-protected WebRTC pairing. DTLS fingerprints remain transport-only.
 - Live receiver checkpointing and approved resume negotiation are integrated. Receiver re-hashes saved partial bytes before returning offsets; sender verifies its staged source snapshots and continues from the accepted offset.
 - Saved sender transfers are discoverable after process restart and offer Resume/Cancel controls. A new QR pairing and receiver approval are required for each resume.
-- Latest verified CI before the most recent small UI/test refinements: #553 passed all unit tests, Debug APK build, APK artifact upload and Source ZIP packaging/upload. #554 (deterministic ECDSA tamper-test correction) and #555 (saved-transfer Cancel UI) are running.
+- Latest verified CI: #570 passed all unit tests, Debug APK build, APK artifact upload and Source ZIP packaging/upload. It includes the sender/receiver process-restart resume integration test and two-phase completion acknowledgement.
 - Physical Android Keystore persistence, actual process-kill/restart behavior on device, two-device interruption/reconnect, LAN and cross-network acceptance, storage pressure, and STUN-only carrier compatibility remain unverified. Do not mark the app final/production-ready until these are tested.
+
+
+## Remote resume integration verification
+
+- Added an end-to-end JVM integration test that simulates a remote transfer interrupted after a committed chunk, recreates the receiver checkpoint store and sender resume store, performs a fresh manifest/approval/resume-offset exchange, continues from the committed offset, verifies the final SHA-256 and confirms the sender's staged source is retained until receiver completion acknowledgement.
+- Receiver finalization now writes verified copies to temporary output files, verifies size and SHA-256 again, and only then sends COMPLETED to the sender. The durable receiver checkpoint remains the recovery source until that acknowledgement succeeds.
+- Abandoned temporary finalization copies are removed on next bridge startup; durable checkpoint partial files remain available for recovery.
+- CI #570 passed the complete unit-test suite, Debug APK build, APK artifact upload and Source ZIP packaging/upload.
+- Physical two-device and Android Keystore process-restart acceptance remain pending; STUN-only Internet connectivity is not guaranteed through every carrier NAT/firewall.
