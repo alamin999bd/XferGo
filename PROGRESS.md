@@ -290,3 +290,12 @@ No keystore, private key or password is committed to the repository. Do not repl
 - [ ] Remote WebRTC resume implementation remains outstanding: live receiver checkpoint integration, explicit resume handshake after fresh receiver approval, offset-based sender continuation, process-restart restoration, remote Resume/Cancel UI and interruption/reconnect integration tests.
 - [ ] Remote transfer uses STUN-only connectivity. Cross-network reliability is not guaranteed; no TURN relay is configured.
 - [ ] Physical Android 13 and two-device LAN/cross-network acceptance tests remain pending. Do not mark the project production-ready until those are performed.
+
+
+## Remote resume identity correction (2026-12-13)
+
+- [x] Audited the reconnect identity assumption against the WebRTC peer lifecycle.
+- [x] Confirmed the currently captured SDP DTLS fingerprint belongs to the WebRTC PeerConnection certificate. A new PeerConnection may generate a new DTLS certificate, so comparing that ephemeral fingerprint across a later reconnect can reject a legitimate returning device. It must not be treated as a durable device identity.
+- [ ] Before enabling remote resume, introduce a stable per-install device identity (for example, an Android Keystore-backed signing key with a public-key fingerprint) and authenticate/exchange that identity during the fresh QR-secret-protected pairing. Persist the stable peer identity in sender and receiver checkpoints; continue using DTLS fingerprint only to identify the current transport connection.
+- [ ] Add tests proving the stable identity survives process restart and new WebRTC PeerConnections, while a different installation is rejected. Keep fresh QR pairing and explicit receiver approval mandatory on every resume.
+- [ ] Do not wire the current ephemeral DTLS fingerprint into durable checkpoint matching; that would make legitimate reconnect behavior unreliable.
