@@ -60,6 +60,12 @@ dependencies {
     implementation("androidx.camera:camera-lifecycle:1.4.1")
     implementation("androidx.camera:camera-view:1.4.1")
     implementation("com.google.mlkit:barcode-scanning:17.3.0")
+    // WebRTC carries file bytes peer-to-peer; Firebase is signaling-only.
+    implementation("io.github.webrtc-sdk:android:150.7871.10")
+    // Firebase SDKs are included; runtime initialization awaits the owner's project config.
+    implementation(platform("com.google.firebase:firebase-bom:35.3.0"))
+    implementation("com.google.firebase:firebase-auth")
+    implementation("com.google.firebase:firebase-database")
     debugImplementation("androidx.compose.ui:ui-tooling")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.bouncycastle:bcpkix-jdk18on:1.78.1")
