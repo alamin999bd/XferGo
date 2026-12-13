@@ -85,19 +85,25 @@ internal class RemoteTransferFileBridge(
 
     fun startHost() {
         checkOpen()
+        check(protocol == null) { "Remote session has already started" }
+        protocol = createProtocol(RemoteTransferProtocolController.Role.SENDER)
         coordinator?.startHost() ?: error("Remote connection is unavailable")
     }
 
     fun join(payload: String) {
         checkOpen()
+        check(protocol == null) { "Remote session has already started" }
         val credentials = RemotePairingQr.parse(payload)
+        protocol = createProtocol(RemoteTransferProtocolController.Role.RECEIVER)
         coordinator?.joinAsGuest(credentials) ?: error("Remote connection is unavailable")
     }
 
     fun sendFiles(files: List<RemoteTransferFileSource>) {
         checkOpen()
         require(files.isNotEmpty()) { "Choose at least one file to send" }
-        require(protocol == null) { "A remote transfer is already active" }
+        require(protocol?.currentState() == RemoteTransferProtocolController.State.IDLE) {
+            "A remote transfer is already active or this device is not the sender"
+        }
         io.execute {
             try {
                 val sources = files.filter { it.size > 0L }
@@ -116,7 +122,6 @@ internal class RemoteTransferFileBridge(
                 }
                 val manifest = RemoteTransferManifest.Manifest(transferId, entries)
                 currentManifest = manifest
-                protocol = createProtocol(RemoteTransferProtocolController.Role.SENDER)
                 check(protocol!!.sendManifest(manifest)) { "Could not start remote file transfer" }
             } catch (error: Exception) {
                 reportError(error.message ?: "Could not prepare remote files")
