@@ -276,8 +276,8 @@ internal class FirebaseRemoteSignaling(
     companion object {
         internal fun canObserveCandidates(remoteRole: PeerRole, ownerUid: String?, currentUid: String): Boolean =
             when (remoteRole) {
-                PeerRole.HOST -> ownerUid != currentUid
-                PeerRole.GUEST -> ownerUid == currentUid
+                PeerRole.HOST -> !ownerUid.isNullOrBlank() && ownerUid != currentUid
+                PeerRole.GUEST -> !ownerUid.isNullOrBlank() && ownerUid == currentUid
             }
 
         /**
