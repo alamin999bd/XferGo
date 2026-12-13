@@ -191,14 +191,34 @@ internal class FirebaseRemoteSignaling(
         onComplete: () -> Unit,
         onError: (Exception) -> Unit
     ) {
-        readAuthorizedSession(credentials, onError) { snapshot, user ->
-            val ownerUid = snapshot.child("ownerUid").getValue(String::class.java)
-            if (ownerUid != user.uid) {
-                onError(IllegalStateException("Only the session owner can delete this signaling session"))
-                return@readAuthorizedSession
-            }
-            sessionsRoot.child(credentials.sessionId).removeValue()
-                .addOnSuccessListener { onComplete() }
+        if (!RemoteSessionSecurity.isValidToken(credentials.sessionId) ||
+            !RemoteSessionSecurity.isValidToken(credentials.secret)
+        ) {
+            onError(IllegalArgumentException("Invalid remote session credentials"))
+            return
+        }
+        withUser(onError) { user ->
+            val sessionRef = sessionsRoot.child(credentials.sessionId)
+            sessionRef.get()
+                .addOnSuccessListener { snapshot ->
+                    if (!snapshot.exists()) {
+                        onComplete()
+                        return@addOnSuccessListener
+                    }
+                    val ownerUid = snapshot.child("ownerUid").getValue(String::class.java)
+                    val hash = snapshot.child("secretHash").getValue(String::class.java)
+                    if (ownerUid != user.uid || hash == null ||
+                        !RemoteSessionSecurity.constantTimeEquals(
+                            hash, RemoteSessionSecurity.hashSecret(credentials.secret)
+                        )
+                    ) {
+                        onError(IllegalStateException("Only the authenticated session owner can delete this signaling session"))
+                        return@addOnSuccessListener
+                    }
+                    sessionRef.removeValue()
+                        .addOnSuccessListener { onComplete() }
+                        .addOnFailureListener { onError(it) }
+                }
                 .addOnFailureListener { onError(it) }
         }
     }
