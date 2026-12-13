@@ -41,6 +41,7 @@ internal class RemoteTransferFileBridge(
     private val partialFiles = mutableMapOf<Int, RandomAccessFile>()
     private val stagedSources = mutableListOf<SourceStager.StagedSource>()
     @Volatile private var coordinator: RemoteSessionCoordinator? = null
+    @Volatile private var remotePeerFingerprint: String? = null
     @Volatile private var protocol: RemoteTransferProtocolController? = null
     @Volatile private var currentManifest: RemoteTransferManifest.Manifest? = null
     @Volatile private var receiveDirectory: File? = null
@@ -65,6 +66,12 @@ internal class RemoteTransferFileBridge(
 
             override fun onDataChannelState(state: org.webrtc.DataChannel.State) {
                 callbacks.onConnectionChanged(state == org.webrtc.DataChannel.State.OPEN)
+            }
+
+            override fun onRemotePeerFingerprint(fingerprint: String) {
+                // The peer's SDP fingerprint is surfaced only after the encrypted DataChannel opens.
+                // It is retained in memory for the upcoming resume-identity binding step.
+                remotePeerFingerprint = RemoteSdpFingerprint.normalizeSha256(fingerprint)
             }
 
             override fun onDataFrame(bytes: ByteArray) {
