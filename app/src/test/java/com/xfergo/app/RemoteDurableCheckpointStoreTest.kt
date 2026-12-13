@@ -1,0 +1,102 @@
+package com.xfergo.app
+
+import org.junit.Assert.*
+import org.junit.Test
+import java.io.File
+import java.security.MessageDigest
+import java.util.UUID
+
+class RemoteDurableCheckpointStoreTest {
+    private val receiver = "a".repeat(64)
+    private val firstBytes = "first-file".toByteArray()
+    private val secondBytes = "second".toByteArray()
+    private fun sha(bytes: ByteArray) = MessageDigest.getInstance("SHA-256")
+        .digest(bytes).joinToString("") { "%02x".format(it) }
+
+    private fun manifest() = RemoteTransferManifest.Manifest(
+        UUID.randomUUID().toString(),
+        listOf(
+            RemoteTransferManifest.FileEntry("first.bin", firstBytes.size.toLong(), sha(firstBytes)),
+            RemoteTransferManifest.FileEntry("second.bin", secondBytes.size.toLong(), sha(secondBytes))
+        )
+    )
+
+    private fun store(): Pair<File, RemoteDurableCheckpointStore> {
+        val root = createTempDir(prefix = "xfergo-remote-checkpoint-")
+        return root to RemoteDurableCheckpointStore(root)
+    }
+
+    @Test
+    fun persistsOnlyFsyncedOffsetsAndRestoresPartialFile() {
+        val (root, store) = store()
+        try {
+            val manifest = manifest()
+            store.create(manifest, receiver)
+            val firstChunk = firstBytes.copyOfRange(0, 4)
+            val updated = store.append(manifest, receiver, 0, 0L, firstChunk)
+            assertEquals(4L, updated.offsets[0])
+
+            // Simulate bytes written after the last committed checkpoint.
+            updated.partialFiles[0].appendBytes(byteArrayOf(9, 9, 9))
+            val restored = store.load(manifest, receiver)!!
+            assertEquals(4L, restored.offsets[0])
+            assertEquals(4L, restored.partialFiles[0].length())
+            assertArrayEquals(firstChunk, restored.partialFiles[0].readBytes())
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun rejectsDifferentReceiverAndChangedManifest() {
+        val (root, store) = store()
+        try {
+            val manifest = manifest()
+            store.create(manifest, receiver)
+            assertNull(store.load(manifest, "b".repeat(64)))
+            val changed = manifest.copy(files = manifest.files.toMutableList().also {
+                it[0] = it[0].copy(name = "changed.bin")
+            })
+            assertNull(store.load(changed, receiver))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun requiresSequentialFilesAndExactCommittedOffset() {
+        val (root, store) = store()
+        try {
+            val manifest = manifest()
+            store.create(manifest, receiver)
+            assertThrows(IllegalArgumentException::class.java) {
+                store.append(manifest, receiver, 1, 0L, byteArrayOf(1))
+            }
+            assertThrows(IllegalArgumentException::class.java) {
+                store.append(manifest, receiver, 0, 1L, byteArrayOf(1))
+            }
+            val full = store.append(manifest, receiver, 0, 0L, firstBytes)
+            assertEquals(firstBytes.size.toLong(), full.offsets[0])
+            val next = store.append(manifest, receiver, 1, 0L, secondBytes)
+            assertEquals(secondBytes.size.toLong(), next.offsets[1])
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun rejectsUnsafeOrUnknownTransferIds() {
+        val (root, store) = store()
+        try {
+            assertFalse(store.delete("../escape"))
+            assertNull(store.load(
+                RemoteTransferManifest.Manifest(
+                    UUID.randomUUID().toString(),
+                    listOf(RemoteTransferManifest.FileEntry("ok", 1L, sha(byteArrayOf(1))))
+                ), receiver
+            ))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+}
