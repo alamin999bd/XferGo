@@ -178,19 +178,21 @@ internal class RemoteDurableCheckpointStore(
         val directory = transferDirectory(snapshot.transferId)
         val temp = File(directory, ".$RECORD_NAME.${UUID.randomUUID()}.tmp")
         try {
-            FileOutputStream(temp).use { raw ->
-                DataOutputStream(raw).use { out ->
-                    out.writeInt(MAGIC)
-                    out.writeInt(VERSION)
-                    out.writeUTF(snapshot.transferId)
-                    out.writeUTF(snapshot.receiverFingerprint)
-                    out.writeUTF(snapshot.manifestSha256)
-                    out.writeLong(snapshot.updatedAtMillis)
-                    out.writeInt(snapshot.offsets.size)
-                    snapshot.offsets.forEach(out::writeLong)
-                    out.flush()
-                }
+            val raw = FileOutputStream(temp)
+            try {
+                val out = DataOutputStream(raw)
+                out.writeInt(MAGIC)
+                out.writeInt(VERSION)
+                out.writeUTF(snapshot.transferId)
+                out.writeUTF(snapshot.receiverFingerprint)
+                out.writeUTF(snapshot.manifestSha256)
+                out.writeLong(snapshot.updatedAtMillis)
+                out.writeInt(snapshot.offsets.size)
+                snapshot.offsets.forEach(out::writeLong)
+                out.flush()
                 raw.fd.sync()
+            } finally {
+                raw.close()
             }
             Files.move(temp.toPath(), File(directory, RECORD_NAME).toPath(),
                 StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
