@@ -156,9 +156,7 @@ internal class FirebaseRemoteSignaling(
     ) {
         readAuthorizedSession(credentials, onError) { snapshot, user ->
             val ownerUid = snapshot.child("ownerUid").getValue(String::class.java)
-            if ((remoteRole == PeerRole.HOST && ownerUid == user.uid) ||
-                (remoteRole == PeerRole.GUEST && ownerUid != user.uid)
-            ) {
+            if (!canObserveCandidates(remoteRole, ownerUid, user.uid)) {
                 onError(IllegalStateException("Remote ICE role does not match this device"))
                 return@readAuthorizedSession
             }
@@ -276,6 +274,12 @@ internal class FirebaseRemoteSignaling(
     }
 
     companion object {
+        internal fun canObserveCandidates(remoteRole: PeerRole, ownerUid: String?, currentUid: String): Boolean =
+            when (remoteRole) {
+                PeerRole.HOST -> ownerUid != currentUid
+                PeerRole.GUEST -> ownerUid == currentUid
+            }
+
         /**
          * Loads the owner's Firebase Android config from app/src/main/assets/google-services.json.
          * Returns null when no matching app/database config is installed, leaving LAN mode unaffected.
