@@ -214,6 +214,12 @@ internal class RemoteTransferFileBridge(
         }
     }
 
+    fun cancelSavedTransfer(transferId: String): Boolean {
+        checkOpen()
+        if (persistedSenderTransferId == transferId) return cancel()
+        return senderResumeStore.delete(transferId, deleteStagedSources = true)
+    }
+
     fun approveIncoming(): Boolean {
         checkOpen()
         val manifest = currentManifest ?: return false
