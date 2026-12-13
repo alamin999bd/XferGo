@@ -1,6 +1,6 @@
 # XferGo Project Progress
 
-Last updated: 2026-12-13
+Last updated: 2026-12-13 (remote-resume audit)
 
 ## Product decisions
 - Android app: XferGo.
@@ -40,14 +40,14 @@ Last updated: 2026-12-13
 - [x] Protocol v2 negotiation and compatibility path: versioned header + explicit ACK; same-pinned-certificate reconnect for legacy fallback only if the peer closes before ACK. No fallback on TLS/fingerprint failure. Older installed APK interoperability still needs two-device testing.
 - [x] Private binary resume manifest store with strict validation, atomic replacement, 20-record cap and seven-day expiry; unit tested.
 - [x] Immutable sender source staging: ContentResolver streams are copied to app-private no-backup storage, size/hash checked and fsynced; 2 GiB quota, 16 MiB reserve and seven-day stale cleanup.
-- [x] Receiver 1 MiB chunk checkpoint writer is connected to negotiated chunk receive: each accepted frame is validated, appended, fsynced and then committed to the private manifest. Interrupted I/O preserves the hidden partial file and manifest; successful full-file SHA-256 verification atomically finalizes the file and persists a completed-file checkpoint.
-- [x] Authenticated resume negotiation is integrated into the v2 chunk protocol. After TLS pinning, PIN validation and fresh receiver approval, sender and receiver exchange the persisted transfer ID, pinned receiver fingerprint, ordered file identities and SHA-256 digests. Receiver validates the matching checkpoint, source digest, partial-file path and committed offset, truncates uncommitted tail bytes, and returns a bounded resume offset. Sender re-verifies every staged source and continues from that offset. Legacy fallback remains separate and does not send the resume handshake.
-- [x] Added sender Resume/Cancel controls for saved interrupted transfers. Pending sessions retain their immutable staged sources for up to seven days; successful resume or explicit cancellation removes the saved session and staged copies.
-- [x] Resume manifest format v3 binds each receiver checkpoint to the full source SHA-256 digest and records completed-file state plus its final filename. On reconnect, receiver re-hashes completed files, advances to the next file at offset zero, or returns COMPLETE when the entire batch was already finalized. Sender and receiver skip verified completed files. Storage preflight after resume negotiation checks only the bytes still required.
-- [x] Added receiver checkpoint coordinator tests for offset recovery, tail truncation, receiver identity mismatch, file metadata mismatch, changed source digest and invalid partial files. Added protocol capability dependency tests.
-- [x] Added multi-file recovery tests for completed-file digest verification, advancing to the next file, final COMPLETE response, and completed-manifest validation. Manifest format v3 and completed-transfer handshake decisions are covered by unit tests.
-- [x] Aligned receiver abandoned-partial cleanup with the seven-day sender-session and resume-manifest retention window; added tests proving valid partial data is not deleted early and stale partials expire only after the shared retention period.
-- [x] Added and integrated negotiated chunk-frame transfer into LocalTransferEngine: new sender advertises chunk and resume capabilities; receiver validates transfer UUID, file index, exact sequential byte offset and bounded payload (max 1 MiB) before writing. Sender uses 1 MiB chunks. Old legacy raw transfer remains available through the existing same-pinned-certificate fallback. Durable fsync checkpoints, authenticated reconnect negotiation and Resume/Cancel UI are now connected.
+- [ ] Remote receiver checkpoint writer is not connected to the live WebRTC DataChannel receive path. Remote partial files are currently written directly by RemoteTransferFileBridge; remote durable resume is not implemented.
+- [ ] The authenticated resume negotiation described for LAN/TCP is not implemented in the WebRTC remote protocol. Remote sender and receiver do not yet exchange resume requests, checkpoint offsets or acknowledgements.
+- [ ] Remote sender Resume/Cancel UI is not connected to saved WebRTC sessions. The existing LAN Resume/Cancel UI is separate and must not be mistaken for remote resume.
+- [ ] The LAN resume manifest format v3 does not currently drive the remote WebRTC transfer. Remote completed-file recovery is not implemented.
+- [x] Added LAN/TCP receiver checkpoint coordinator tests. These do not exercise the remote WebRTC transfer path.
+- [x] Added LAN/TCP multi-file recovery tests. Remote WebRTC multi-file resume remains unimplemented.
+- [x] Aligned LAN/TCP receiver partial cleanup with its seven-day resume retention window. Remote WebRTC checkpoint retention is separate and not yet integrated.
+- [x] Integrated negotiated chunk-frame transfer and durable resume into LocalTransferEngine for LAN/TCP. This does not apply to the separate WebRTC remote transfer implementation.
 
 ## Automated CI verification
 - Build #240 completed successfully after the multi-file completed-checkpoint changes: all unit tests, Debug APK build, APK upload, Source ZIP packaging and upload passed.
@@ -278,3 +278,15 @@ No keystore, private key or password is committed to the repository. Do not repl
 - [x] Added tests for store recreation, saved-record discovery, valid restoration, changed peer rejection and staged-byte tampering rejection.
 - [ ] The bridge/UI does not yet invoke these restore primitives; restored sessions are not yet exposed to users and no remote resume handshake or receiver checkpoint integration exists. Remote resume remains unavailable.
 - [ ] CI must pass before treating these changes as verified.
+
+
+## Remote WebRTC resume audit (2026-12-13, branch feature/remote-resume-protocol)
+
+- [x] Audited the live `RemoteTransferFileBridge`, `RemoteTransferProtocolController`, `RemoteSenderResumeStore` and `RemoteDurableCheckpointStore` against the implementation checklist.
+- [x] Confirmed sender metadata and staged-file restoration primitives exist and have unit coverage; they are not yet invoked by the live bridge/UI.
+- [x] Confirmed the receiver checkpoint store exists and has unit coverage; the live WebRTC receive callback still writes directly to ordinary partial files and does not commit durable offsets through this store.
+- [x] Confirmed the live remote protocol currently supports MANIFEST, APPROVED, DECLINED, CANCELLED, COMPLETED and ERROR only. There is no resume request/offset response handshake; sender streaming starts at byte offset zero.
+- [x] Corrected earlier progress entries that incorrectly described LAN/TCP resume capabilities as already integrated into the separate WebRTC remote transport.
+- [ ] Remote WebRTC resume implementation remains outstanding: live receiver checkpoint integration, explicit resume handshake after fresh receiver approval, offset-based sender continuation, process-restart restoration, remote Resume/Cancel UI and interruption/reconnect integration tests.
+- [ ] Remote transfer uses STUN-only connectivity. Cross-network reliability is not guaranteed; no TURN relay is configured.
+- [ ] Physical Android 13 and two-device LAN/cross-network acceptance tests remain pending. Do not mark the project production-ready until those are performed.
