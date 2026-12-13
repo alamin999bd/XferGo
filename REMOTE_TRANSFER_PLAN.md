@@ -1,24 +1,61 @@
 # XferGo Remote Transfer Plan
 
-## Current state
-Remote transfer across different Wi-Fi networks or mobile networks is not implemented. The current transfer engine is LAN-only.
+## Provider decision (2026-12-13)
 
-## Why an internet mode needs more than an IP address
-Most phones are behind carrier-grade NAT or home-router NAT. A sender generally cannot open a direct inbound TCP connection to a receiver using only the receiver's local IP. A remote mode needs a way for both devices to find and authenticate each other, exchange connection details, and handle networks that block direct peer-to-peer traffic.
+Selected for the first implementation: **Firebase Realtime Database on the no-cost Spark plan, used only for WebRTC signaling**.
 
-## Recommended architecture
-1. Use WebRTC DataChannels for encrypted peer-to-peer file data where a direct path is available.
-2. Use a small signaling service only to exchange session offers, answers and ICE candidates. Signaling should not store the user's file contents.
-3. Use STUN for NAT traversal.
-4. Offer a TURN relay fallback for networks where a direct path cannot be established. TURN relays may incur bandwidth charges.
-5. Keep the existing TLS/PIN/receiver-approval and SHA-256 integrity concepts in the remote session flow.
-6. Make remote mode optional; LAN transfer must continue working without any account, API key or internet connection.
+Firebase must never carry file bytes. File contents should travel through WebRTC DataChannels directly between the two devices whenever possible. The existing LAN transfer remains available and independent.
 
-## Configuration still required
-- Select a signaling provider or operate a small signaling server.
-- Configure its endpoint and credentials securely; do not put private service credentials in source code.
-- Decide whether TURN relay is required and set usage limits to avoid unexpected costs.
-- Add connection expiry, one-time pairing tokens, rate limits and abuse protection.
+Official Firebase Spark-plan Realtime Database allowance currently documented by Firebase:
+- 1 GB stored data
+- 10 GB/month data downloads (Firebase also describes this as approximately 360 MB/day)
+- 100 simultaneous connections
+- No payment method required for the Spark plan
+- If a Spark quota is exceeded, Firebase may stop serving the database until the quota window resets; it does not automatically bill the project.
 
-## Current decision
-No provider, endpoint or credentials have been selected/configured. Do not silently connect to a random public signaling service or embed a private API key. Remote mode remains deferred until a safe provider configuration is available. This does not affect offline LAN transfers.
+Sources:
+- https://firebase.google.com/pricing
+- https://firebase.google.com/docs/database/usage/billing
+- https://firebase.google.com/docs/database/usage/limits
+
+## Architecture
+
+1. **Signaling:** Firebase Realtime Database exchanges only SDP offers/answers and ICE candidates. It must not store file contents, filenames, phone numbers, or unnecessary personal information.
+2. **Authentication:** Firebase Anonymous Authentication provides a temporary authenticated identity for database rules. Anonymous authentication alone is not sufficient protection; access must also be restricted by high-entropy, short-lived, one-time pairing session identifiers.
+3. **Peer connection:** WebRTC DataChannels carry file bytes directly between peers using WebRTC's encrypted transport.
+4. **NAT traversal:** STUN is used to discover direct connectivity. A TURN relay is a separate optional fallback and may incur bandwidth charges; it is not included as a guaranteed free Firebase feature.
+5. **Approval:** Receiver must explicitly approve the incoming device/session and file list before any file payload is accepted.
+6. **Integrity and resume:** Keep SHA-256 verification and transfer identity checks. Durable resume across a WebRTC reconnect needs its own protocol integration and tests; it must not be assumed to work merely because LAN resume works.
+7. **Fallback:** Existing LAN transfer continues to work offline, without Firebase configuration or internet.
+
+## Security requirements before enabling remote sessions
+
+- Use cryptographically random, high-entropy pairing IDs and one-time secrets.
+- Expire pending sessions quickly and delete signaling data after completion/expiry.
+- Validate message type, size, session membership and state transitions.
+- Never accept file data through the signaling database.
+- Do not ship database rules that permit unrestricted public reads/writes.
+- Do not put service-account credentials or private server keys in the APK or repository.
+- Add abuse/rate limits and database usage monitoring.
+- Do not silently use an unknown public signaling or TURN server.
+
+## Current implementation status
+
+- [x] Firebase Realtime Database selected as the initial signaling provider.
+- [ ] Firebase project/database created and app registered.
+- [ ] Firebase Anonymous Authentication enabled.
+- [ ] Restrictive Realtime Database rules configured and reviewed.
+- [ ] Firebase Android configuration file added privately to the Android project/CI; do not commit private credentials.
+- [ ] WebRTC peer connection and DataChannel integrated.
+- [ ] Firebase signaling repository and short-lived pairing flow implemented.
+- [ ] Receiver approval, file metadata validation and SHA-256 verification integrated with remote transport.
+- [ ] Reconnect/resume behavior designed and tested for remote sessions.
+- [ ] STUN connectivity tested on different networks.
+- [ ] TURN fallback decision made separately; any cost must be disclosed before enabling.
+- [ ] Automated tests and two-device tests across different networks completed.
+
+## External setup dependency
+
+The repository does not have access to the user's Firebase account and cannot create a Firebase project or obtain its app configuration on the user's behalf. The Firebase project must be created by its owner. The Android app registration configuration is public project configuration, but it is specific to that Firebase project. Never share Google account passwords or private service-account keys in chat.
+
+Until the project configuration and safe database rules are available, remote mode must remain disabled. The existing offline LAN mode is unaffected.
