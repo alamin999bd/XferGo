@@ -134,6 +134,50 @@ internal class RemoteSenderResumeStore(
         }
     }
 
+    data class RestoredSession(
+        val manifest: RemoteTransferManifest.Manifest,
+        val stagedSources: List<SourceStager.StagedSource>,
+        val remotePeerFingerprint: String,
+        val createdAtMillis: Long
+    )
+
+    /** Enumerate unexpired saved records for a future resume/discovery UI. */
+    @Synchronized
+    fun loadPendingRecords(nowMillis: Long = System.currentTimeMillis()): List<RemoteSenderSessionRecord> {
+        cleanupExpired(nowMillis)
+        return recordFiles().mapNotNull { file ->
+            val id = file.name.removeSuffix(EXTENSION)
+            load(id)
+        }.sortedByDescending { it.createdAtMillis }
+    }
+
+    /** Rebuild the immutable manifest and staged-source handles after process restart. */
+    @Synchronized
+    fun restore(
+        transferId: String,
+        newlyEstablishedPeerFingerprint: String
+    ): RestoredSession? {
+        val record = load(transferId) ?: return null
+        val manifest = RemoteTransferManifest.Manifest(
+            record.transferId,
+            record.sources.map { source ->
+                RemoteTransferManifest.FileEntry(source.name, source.size, source.sha256Hex)
+            }
+        )
+        if (!verify(record, manifest, newlyEstablishedPeerFingerprint)) return null
+        val root = stagingDirectory.canonicalFile
+        val staged = record.sources.map { source ->
+            val file = File(root, source.stagedFileName).canonicalFile
+            SourceStager.StagedSource(
+                source.name,
+                source.size,
+                file,
+                source.sha256Hex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+            )
+        }
+        return RestoredSession(manifest, staged, record.remotePeerFingerprint, record.createdAtMillis)
+    }
+
     /** Verify peer identity, canonical manifest and every immutable staged source before reuse. */
     fun verify(
         record: RemoteSenderSessionRecord,
