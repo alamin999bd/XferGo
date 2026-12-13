@@ -218,3 +218,13 @@ No keystore, private key or password is committed to the repository. Do not repl
 - [ ] Signed Release workflow is manual (`workflow_dispatch`) and must be run from GitHub Actions after Firebase setup if remote transfer is required. The available GitHub connection supports reading workflow runs but does not provide a workflow-dispatch action.
 - [ ] Signed Release APK signature and SHA-256 must be verified for the latest commit; the earlier signed APK is not the final build.
 - [ ] Real two-device, cross-network tests remain pending. Automated CI does not replace physical-device testing.
+
+
+## Firebase owner setup and latest CI status (2026-12-13)
+- [x] Owner reports that Firebase project `XferGo` was created, Android app `com.xfergo.app` registered, `google-services.json` downloaded, Anonymous Authentication enabled, Realtime Database created in Singapore (asia-southeast1), repository rules published, and Actions secret `XFERGO_FIREBASE_CONFIG_JSON` added. Secret values are not readable through the available GitHub connection, so presence/value has not been independently verified.
+- [x] Android CI Build #470 (run ID 49053632035) completed successfully: debug-build job passed; `XferGo-debug` and `XferGo-source` artifacts uploaded.
+- [x] Android CI Build #471 (run ID 49053647499) completed successfully: debug-build job passed; `XferGo-debug` and `XferGo-source` artifacts uploaded.
+- [ ] These CI runs started before the owner reported adding the Firebase config secret. A fresh push-triggered CI run is required to verify config injection and build the Firebase-configured Debug APK.
+- [ ] Latest signed Release workflow still needs a manual workflow_dispatch run after Firebase setup; verify the resulting APK signature and both Release APK and Source ZIP artifacts.
+- [ ] TURN relay fallback and remote-transfer resume are not implemented. STUN-only direct connectivity may fail on some carrier NAT/firewall networks.
+- [ ] Real two-device LAN and cross-network acceptance tests remain pending. Owner currently has one phone available, so these tests must wait for a second device.
