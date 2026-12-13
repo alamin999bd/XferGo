@@ -13,7 +13,7 @@ internal object RemoteDataFrame {
     const val MARKER = 0x58465231 // XFR1
     const val VERSION: Byte = 1
     const val CHUNK_TYPE: Byte = 1
-    const val MAX_CHUNK_BYTES = 64 * 1024
+    const val MAX_CHUNK_BYTES = 48 * 1024
     private const val HEADER_BYTES = 4 + 1 + 1 + 16 + 4 + 8 + 4
 
     data class Chunk(
