@@ -2,6 +2,7 @@ package com.xfergo.app
 
 import org.junit.Assert.*
 import org.junit.Test
+import java.io.ByteArrayInputStream
 import java.io.File
 import java.security.MessageDigest
 import java.util.UUID
@@ -15,11 +16,19 @@ class RemoteResumeIntegrationTest {
             val remoteFingerprint = "b".repeat(64)
             val bytes = ByteArray(1536) { ((it * 29 + 11) % 251).toByte() }
             val expectedHash = sha256(bytes)
+            val senderStagingRoot = File(root, "sender-staging")
+            val stager = SourceStager(senderStagingRoot, maxCacheBytes = 1024 * 1024, reserveFreeBytes = 0)
+            val staged = stager.stage("restart.bin", bytes.size.toLong(), ByteArrayInputStream(bytes))
+            val senderStoreRoot = File(root, "sender-records")
+            val senderStore = RemoteSenderResumeStore(
+                senderStoreRoot, File(senderStagingRoot, "xfergo-staging")
+            )
             val transferId = UUID.randomUUID().toString()
             val manifest = RemoteTransferManifest.Manifest(
                 transferId,
                 listOf(RemoteTransferManifest.FileEntry("restart.bin", bytes.size.toLong(), expectedHash))
             )
+            senderStore.save(manifest, localFingerprint, listOf(staged))
 
             val firstStore = RemoteDurableCheckpointStore(File(root, "receiver-checkpoints"))
             val firstSenderFrames = mutableListOf<ByteArray>()
@@ -49,6 +58,11 @@ class RemoteResumeIntegrationTest {
             assertEquals(384L, saved.partialFiles[0].length())
 
             // Simulate process death: recreate the receiver store and both protocol controllers.
+            val reopenedSenderStore = RemoteSenderResumeStore(senderStoreRoot, File(staged.file.parentFile, ""))
+            val restoredSender = reopenedSenderStore.restore(transferId, localFingerprint)!!
+            assertEquals(manifest, restoredSender.manifest)
+            assertArrayEquals(bytes, restoredSender.stagedSources.single().file.readBytes())
+
             val restartedStore = RemoteDurableCheckpointStore(File(root, "receiver-checkpoints"))
             val resumedSenderFrames = mutableListOf<ByteArray>()
             val resumedReceiverFrames = mutableListOf<ByteArray>()
@@ -58,7 +72,7 @@ class RemoteResumeIntegrationTest {
             )
             val resumedSender = sender(resumedSenderFrames)
 
-            assertTrue(resumedSender.sendManifest(manifest, resume = true))
+            assertTrue(resumedSender.sendManifest(restoredSender.manifest, resume = true))
             assertTrue(resumedReceiver.handleIncomingFrame(resumedSenderFrames.removeAt(0)))
             assertTrue(resumedReceiver.approveIncoming())
             assertTrue(resumedSender.handleIncomingFrame(resumedReceiverFrames.removeAt(0)))
@@ -87,6 +101,7 @@ class RemoteResumeIntegrationTest {
             assertEquals(bytes.size.toLong(), completed.offsets[0])
             assertArrayEquals(bytes, completed.partialFiles[0].readBytes())
             assertEquals(expectedHash, sha256(completed.partialFiles[0].readBytes()))
+            assertTrue(reopenedSenderStore.delete(transferId, deleteStagedSources = true))
         } finally {
             root.deleteRecursively()
         }
