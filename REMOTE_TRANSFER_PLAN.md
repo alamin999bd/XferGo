@@ -48,13 +48,16 @@ Sources:
 - [ ] Firebase Android configuration file added privately to the Android project/CI; do not commit private credentials.
 - [x] Added cryptographically secure 256-bit URL-safe session IDs/secrets with a three-minute expiry validator and bounded SDP/ICE input validation; covered by JVM tests.
 - [x] Added a bounded binary WebRTC file-chunk frame codec (64 KiB maximum payload) with transfer UUID, file index and offset validation; covered by JVM tests.
-- [ ] WebRTC PeerConnection/DataChannel lifecycle and actual signaling exchange integrated.
+- [x] Added WebRTC PeerConnection/DataChannel lifecycle and Firebase signaling exchange. Live configured-project and cross-network connectivity testing remains pending.
 - [x] Added Firebase Realtime Database signaling repository for anonymous authentication, offer/answer exchange, role-separated ICE candidate exchange, expiry checks and explicit session deletion. Integration with a live configured Firebase project remains pending.
-- [ ] Receiver approval gate and bounded file-manifest codec are implemented and JVM-tested, but are not yet wired into the DataChannel file-transfer pipeline; SHA-256 file streaming verification remains pending.
-- [ ] Reconnect/resume behavior designed and tested for remote sessions.
+- [x] Added receiver approval gate, bounded manifest/control frames, sequential chunk validation and SHA-256 verification; JVM tests cover approval, chunk ordering, completion and digest mismatch.
+- [x] Added Android file bridge: selected content streams are staged in app-private cache, sent in bounded DataChannel chunks after approval, written to the XferGo Received folder, and finalized only after size and SHA-256 checks.
+- [x] Added Internet Transfer sender/receiver UI with temporary QR pairing, explicit incoming-file approval and progress display. Remote UI remains unavailable until the owner's Firebase configuration is installed.
+- [ ] Reconnect/resume behavior designed and tested for remote sessions; current remote transfer must restart after connection loss.
 - [ ] STUN connectivity tested on different networks.
 - [ ] TURN fallback decision made separately; any cost must be disclosed before enabling.
-- [ ] Automated tests and two-device tests across different networks completed.
+- [ ] Latest bridge/UI commits pass CI and release packaging.
+- [ ] Two-device tests across different networks completed; user currently has only one test phone.
 
 ## External setup dependency
 
