@@ -255,6 +255,17 @@ private fun RemoteTransferScreen(context: Context, onBack: () -> Unit) {
                                 modifier = Modifier.fillMaxWidth(),
                                 enabled = connected && identityReady
                             ) { Text("Resume transfer") }
+                            OutlinedButton(
+                                onClick = {
+                                    runCatching { bridge?.cancelSavedTransfer(saved.transferId) ?: false }
+                                        .onSuccess { cancelled ->
+                                            savedTransfers = bridge?.pendingSenderTransfers().orEmpty()
+                                            status = if (cancelled) "Saved transfer cancelled." else "Saved transfer was not found."
+                                        }
+                                        .onFailure { status = it.message ?: "Could not cancel saved transfer" }
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Cancel saved transfer") }
                         }
                     }
                 }
