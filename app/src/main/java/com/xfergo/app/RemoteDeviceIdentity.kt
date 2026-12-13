@@ -79,6 +79,8 @@ internal object RemoteDeviceIdentity {
             require(keyBytes.size <= 512 && signatureBytes.size <= 128)
             val publicKey = KeyFactory.getInstance("EC")
                 .generatePublic(X509EncodedKeySpec(keyBytes))
+            require(publicKey is ECPublicKey && publicKey.params.curve.field.fieldSize == 256 &&
+                publicKey.params.order.bitLength() == 256) { "Remote identity key must use P-256" }
             val verifier = Signature.getInstance(SIGNATURE_ALGORITHM)
             verifier.initVerify(publicKey)
             verifier.update(challenge)
