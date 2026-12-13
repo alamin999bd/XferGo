@@ -93,6 +93,7 @@ class RemoteResumeIntegrationTest {
 
             assertEquals(RemoteTransferProtocolController.State.FINALIZING, resumedReceiver.currentState())
             assertEquals(RemoteTransferProtocolController.State.TRANSFERRING, resumedSender.currentState())
+            assertNotNull("Sender staging must survive until receiver finalization is acknowledged", reopenedSenderStore.load(transferId))
             assertTrue(resumedReceiver.confirmReceivingCompleted())
             assertTrue(resumedSender.handleIncomingFrame(resumedReceiverFrames.removeAt(0)))
             assertEquals(RemoteTransferProtocolController.State.COMPLETED, resumedSender.currentState())
@@ -102,6 +103,8 @@ class RemoteResumeIntegrationTest {
             assertArrayEquals(bytes, completed.partialFiles[0].readBytes())
             assertEquals(expectedHash, sha256(completed.partialFiles[0].readBytes()))
             assertTrue(reopenedSenderStore.delete(transferId, deleteStagedSources = true))
+            assertTrue(restartedStore.delete(transferId))
+            assertNull(restartedStore.load(manifest, localFingerprint, remoteFingerprint))
         } finally {
             root.deleteRecursively()
         }
