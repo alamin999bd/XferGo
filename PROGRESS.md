@@ -262,3 +262,11 @@ No keystore, private key or password is committed to the repository. Do not repl
 - [x] RemoteSessionCoordinator forwards the established peer fingerprint; RemoteTransferFileBridge normalizes and retains it in memory for the next resume-identity integration step.
 - [ ] This fingerprint is not yet persisted with a sender session or receiver checkpoint, and the remote resume request/accept exchange is not connected to the live transfer controller. Remote resume is still not operational.
 - [ ] Add tests for the production fingerprint callback timing and bind the established identity to durable sender/receiver records before enabling resume.
+
+
+## Remote sender staging persistence groundwork (2026-12-13)
+- [x] Moved remote sender staging from Android cache storage to app-private files storage so OS cache eviction does not routinely remove prepared source snapshots.
+- [x] Remote sender now persists transfer metadata (transfer ID, manifest digest, staged file names/sizes/content hashes, and established remote DTLS fingerprint) before sending the manifest.
+- [x] Sender staged files and metadata are retained when the remote bridge is closed after a saved session exists; normal completion and explicit cancellation/receiver decline delete the saved record and owned staged files.
+- [x] Sending is blocked if the established remote peer fingerprint is not available; no unbound sender resume record is created.
+- [ ] Process-restart restoration, saved-session discovery/reconnect UI, resume negotiation, receiver checkpoint integration and offset-based chunk continuation are not yet implemented. Remote resume is not operational until those pieces and interruption/reconnect tests pass.
