@@ -357,6 +357,6 @@ No keystore, private key or password is committed to the repository. Do not repl
 - Added an end-to-end JVM integration test that simulates a remote transfer interrupted after a committed chunk, recreates the receiver checkpoint store and sender resume store, performs a fresh manifest/approval/resume-offset exchange, continues from the committed offset, verifies the final SHA-256 and confirms the sender's staged source is retained until receiver completion acknowledgement.
 - Receiver finalization now writes verified copies to temporary output files, verifies size and SHA-256 again, and only then sends COMPLETED to the sender. The durable receiver checkpoint remains the recovery source until that acknowledgement succeeds.
 - Abandoned temporary finalization copies are removed on next bridge startup; durable checkpoint partial files remain available for recovery.
-- CI #598 passed the complete unit-test suite, Debug APK build, APK artifact upload and Source ZIP packaging/upload.
+- CI #603 passed all 199 unit tests, Debug APK build, APK artifact upload and Source ZIP packaging/upload.
 - Zero-byte files are supported through manifest validation, sender staging restore and approval-gated offset negotiation; controller and sender-store tests cover zero-byte completion and restore.
 - Physical two-device and Android Keystore process-restart acceptance remain pending; STUN-only Internet connectivity is not guaranteed through every carrier NAT/firewall.
