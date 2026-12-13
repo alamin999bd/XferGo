@@ -296,8 +296,8 @@ No keystore, private key or password is committed to the repository. Do not repl
 
 - [x] Audited the reconnect identity assumption against the WebRTC peer lifecycle.
 - [x] Confirmed the currently captured SDP DTLS fingerprint belongs to the WebRTC PeerConnection certificate. A new PeerConnection may generate a new DTLS certificate, so comparing that ephemeral fingerprint across a later reconnect can reject a legitimate returning device. It must not be treated as a durable device identity.
-- [ ] Before enabling remote resume, introduce a stable per-install device identity (for example, an Android Keystore-backed signing key with a public-key fingerprint) and authenticate/exchange that identity during the fresh QR-secret-protected pairing. Persist the stable peer identity in sender and receiver checkpoints; continue using DTLS fingerprint only to identify the current transport connection.
-- [ ] Add tests proving the stable identity survives process restart and new WebRTC PeerConnections, while a different installation is rejected. Keep fresh QR pairing and explicit receiver approval mandatory on every resume.
+- [x] Added a stable per-install Android Keystore signing identity, mutually authenticated during fresh QR-secret-protected WebRTC pairing. Sender and receiver checkpoint records now bind stable peer identity; DTLS remains transport-only.
+- [x] Added JVM tests for mutual proof-of-possession, tampered proof rejection, same-role rejection and checkpoint rejection when either local or remote stable identity changes. Physical Android Keystore persistence across process restarts/new PeerConnections still needs device verification. Keep fresh QR pairing and explicit receiver approval mandatory on every resume.
 - [ ] Do not wire the current ephemeral DTLS fingerprint into durable checkpoint matching; that would make legitimate reconnect behavior unreliable.
 
 
@@ -305,7 +305,7 @@ No keystore, private key or password is committed to the repository. Do not repl
 - [x] Added a per-install ECDSA P-256 signing identity generated and retained by Android Keystore. The private key is non-exportable; only the encoded public key and SHA-256 public-key fingerprint are exposed.
 - [x] Added bounded challenge-signing and public-key signature-verification primitives. Challenge length, encoded public-key size and signature size are checked before cryptographic verification.
 - [x] Added JVM tests for valid challenge signatures, changed-challenge rejection, malformed/oversized input rejection and stable public-key fingerprint formatting.
-- [ ] The identity is not yet exchanged/authenticated in the QR-secret-protected WebRTC pairing, nor persisted in sender/receiver checkpoint records. Do not enable remote Resume until the authenticated identity handshake and checkpoint binding are integrated.
+- [x] Identity is mutually exchanged/authenticated in the QR-secret-protected WebRTC pairing. Sender records bind the verified remote public-key fingerprint; receiver checkpoint records bind both local installation and verified remote peer identity.
 - [ ] Run CI for the new Android Keystore identity class and its verification tests; Android Keystore key generation itself still needs physical Android-device verification.
 
 
@@ -317,5 +317,15 @@ No keystore, private key or password is committed to the repository. Do not repl
 - Remote file sending is blocked until mutual stable identity verification completes. Identity frames are rejected if they reach the file-transfer protocol or arrive after authentication.
 - Added unit tests for mutual authentication, tampered proof rejection, and same-role hello rejection.
 - Public-key verification is restricted to P-256 EC keys.
-- CI validation for this implementation is pending. Android Keystore behavior and real two-device pairing remain unverified on physical devices.
+- [x] CI #526 passed Unit Tests, Debug APK build, Debug APK artifact upload and Source ZIP artifact upload. Android Keystore behavior and real two-device pairing remain unverified on physical devices.
 - Remaining remote resume work: integrate durable receiver checkpoints into the live WebRTC receive path; implement approved resume negotiation and offsets; restore sender staging after process restart; expose saved transfer UI; add end-to-end interruption/reconnect tests.
+
+
+## 2026-12-13 — Live WebRTC receiver checkpoint integration
+
+- Receiver approval now creates or loads a bounded durable checkpoint bound to the local Android Keystore identity and the mutually authenticated remote peer identity.
+- Each accepted remote chunk is appended through RemoteDurableCheckpointStore; the partial file is fsynced before the committed offset is persisted.
+- Incomplete receiver checkpoints are retained when the bridge/activity closes; explicit cancellation deletes the checkpoint. Expired checkpoints are cleaned during bridge initialization.
+- Completed files are checked against manifest size and SHA-256 before being moved into Received; checkpoint metadata and partial storage are deleted only after finalization.
+- The existing transfer protocol still starts at offset zero and does not yet restore its in-memory digest/offset state. A saved nonzero checkpoint therefore cannot resume yet; do not expose or claim remote Resume until the approval-gated resume negotiation and hash reconstruction are implemented.
+- CI validation for this live-path integration is pending.
