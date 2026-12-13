@@ -50,6 +50,20 @@ internal object RemoteSessionSecurity {
         require(isValidExpiry(expiresAtEpochSeconds, nowEpochSeconds)) { "Remote pairing session expired or has an invalid lifetime" }
     }
 
+    fun hashSecret(secret: String): String {
+        require(isValidToken(secret)) { "Invalid remote session secret" }
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(secret.toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { "%02x".format(it) }
+    }
+
+    fun constantTimeEquals(first: String, second: String): Boolean {
+        return java.security.MessageDigest.isEqual(
+            first.toByteArray(Charsets.UTF_8),
+            second.toByteArray(Charsets.UTF_8)
+        )
+    }
+
     fun requireValidSdp(sdp: String) {
         require(sdp.isNotBlank() && sdp.length <= MAX_SDP_CHARS) { "Invalid or oversized WebRTC session description" }
         require(sdp.startsWith("v=0")) { "Unrecognized WebRTC session description" }
