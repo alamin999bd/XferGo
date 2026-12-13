@@ -160,6 +160,9 @@ class RemoteTransferProtocolControllerTest {
         assertTrue(sender.sendChunk(RemoteDataFrame.Chunk(transferId, 0, 2L, byteArrayOf(3, 4))))
         assertTrue(receiver.handleIncomingFrame(senderFrames.removeAt(0)))
         assertTrue(receiver.finishReceiving())
+        assertEquals(RemoteTransferProtocolController.State.FINALIZING, receiver.currentState())
+        assertEquals(RemoteTransferProtocolController.State.TRANSFERRING, sender.currentState())
+        assertTrue(receiver.confirmReceivingCompleted())
         assertTrue(sender.handleIncomingFrame(receiverFrames.removeAt(0)))
         assertEquals(RemoteTransferProtocolController.State.COMPLETED, sender.currentState())
     }
