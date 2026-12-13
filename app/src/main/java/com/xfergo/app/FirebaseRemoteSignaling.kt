@@ -295,6 +295,7 @@ internal class FirebaseRemoteSignaling(
             val app = FirebaseApp.getApps(context).firstOrNull { it.name == FirebaseApp.DEFAULT_APP_NAME }
                 ?: FirebaseApp.initializeApp(context, options)
                 ?: return null
+            if (app.options.applicationId != appId || app.options.projectId != projectId) return null
             val database = FirebaseDatabase.getInstance(app, databaseUrl)
             FirebaseRemoteSignaling(
                 FirebaseAuth.getInstance(app),
