@@ -21,7 +21,7 @@ internal class ReceiverSessionRegistry(
         @Synchronized
         fun attachSocket(value: Closeable) {
             socket = value
-            if (cancelled) runCatching { value.close() }
+            if (cancelled) closeSocket(value)
         }
 
         fun approve(accepted: Boolean): Boolean =
@@ -32,8 +32,20 @@ internal class ReceiverSessionRegistry(
             if (cancelled) return false
             cancelled = true
             approval.cancel()
-            runCatching { socket?.close() }
+            closeSocket(socket)
             return true
+        }
+
+        private fun closeSocket(value: Closeable?) {
+            if (value == null) return
+            if (value is java.net.Socket) {
+                // SSLSocket.close() may wait for TLS shutdown while another thread is in I/O.
+                // Never block the UI/session-cancel caller on that shutdown.
+                Thread({ runCatching { value.close() } }, "XferGo-Session-Socket-Close")
+                    .apply { isDaemon = true; start() }
+            } else {
+                runCatching { value.close() }
+            }
         }
 
         @Synchronized
