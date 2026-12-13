@@ -264,8 +264,9 @@ private fun RemoteTransferScreen(context: Context, onBack: () -> Unit) {
                 Text("${selectedFiles.size} file(s) selected", color = MaterialTheme.colorScheme.onSurface)
                 Button(onClick = {
                     val sources = selectedFiles.map { file -> RemoteTransferFileSource(file.name, file.size) { context.contentResolver.openInputStream(file.uri) ?: error("Cannot open ${file.name}") } }
-                    runCatching { bridge?.sendFiles(sources) ?: error("Remote session is unavailable") }.onFailure { status = it.message ?: "Could not start sending" }
-                    status = "Preparing files and waiting for receiver approval…"
+                    runCatching { bridge?.sendFiles(sources) ?: error("Remote session is unavailable") }
+                        .onSuccess { status = "Preparing files and waiting for receiver approval…" }
+                        .onFailure { status = it.message ?: "Could not start sending" }
                 }, modifier = Modifier.fillMaxWidth(), enabled = connected && identityReady) { Text("Send selected files") }
             }
         } else if (role == "join") {
