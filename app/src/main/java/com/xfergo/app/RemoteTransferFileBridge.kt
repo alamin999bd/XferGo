@@ -225,11 +225,14 @@ internal class RemoteTransferFileBridge(
                 ?: error("Verified remote device identity is unavailable")
             val snapshot = remoteCheckpointStore.load(manifest, localFingerprint, peerFingerprint)
                 ?: remoteCheckpointStore.create(manifest, localFingerprint, peerFingerprint)
-            synchronized(partialFiles) {
-                snapshot.partialFiles.forEachIndexed { index, file -> partialFiles[index] = file }
+            val totalBytes = manifest.files.fold(0L) { total, entry -> Math.addExact(total, entry.size) }
+            val committedBytes = snapshot.offsets.fold(0L) { total, offset -> Math.addExact(total, offset) }
+            val requiredRemaining = (totalBytes - committedBytes).coerceAtLeast(0L)
+            val availableBytes = android.os.StatFs(receivedDirectory.absolutePath).availableBytes
+            require(requiredRemaining <= availableBytes) {
+                "Not enough storage to continue. Need $requiredRemaining bytes, available $availableBytes bytes."
             }
             receiveCheckpoint = snapshot
-            receiveDirectory = snapshot.partialFiles.firstOrNull()?.parentFile
             receiving = true
         }
         return protocol?.approveIncoming() ?: false
