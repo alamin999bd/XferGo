@@ -220,7 +220,8 @@ internal class FirebaseRemoteSignaling(
                     }
                     val expiry = snapshot.child("expiresAt").getValue(Long::class.javaObjectType)
                     val hash = snapshot.child("secretHash").getValue(String::class.java)
-                    if (expiry == null || !RemoteSessionSecurity.isValidExpiry(expiry) ||
+                    if (expiry == null || expiry != credentials.expiresAtEpochSeconds ||
+                        !RemoteSessionSecurity.isValidExpiry(expiry) ||
                         hash == null || !RemoteSessionSecurity.constantTimeEquals(
                             hash, RemoteSessionSecurity.hashSecret(credentials.secret)
                         )
