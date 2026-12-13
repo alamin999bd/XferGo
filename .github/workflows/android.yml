@@ -10,6 +10,8 @@ on:
 jobs:
   debug-build:
     runs-on: ubuntu-latest
+    env:
+      XFERGO_FIREBASE_CONFIG_JSON: ${{ secrets.XFERGO_FIREBASE_CONFIG_JSON }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -22,6 +24,14 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
+      - name: Configure Firebase Android app (optional)
+        if: ${{ env.XFERGO_FIREBASE_CONFIG_JSON != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p app/src/main/assets
+          printf '%s' "$XFERGO_FIREBASE_CONFIG_JSON" > app/src/main/assets/google-services.json
+          jq -e '(.project_info.firebase_url | type == "string") and any(.client[]; .client_info.android_client_info.package_name == "com.xfergo.app")' app/src/main/assets/google-services.json >/dev/null
       - name: Run unit tests
         run: gradle testDebugUnitTest
       - name: Build debug APK
