@@ -72,6 +72,13 @@ jobs:
           fi
           "$apksigner" verify --verbose --print-certs "${apks[0]}"
           sha256sum "${apks[0]}"
+      - name: Package source ZIP
+        run: git archive --format=zip --output XferGo-source.zip HEAD
+      - name: Upload source ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: XferGo-source
+          path: XferGo-source.zip
       - name: Upload signed Release APK
         uses: actions/upload-artifact@v4
         with:
