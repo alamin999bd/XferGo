@@ -212,4 +212,32 @@ class RemoteTransferProtocolControllerTest {
         assertEquals(RemoteTransferProtocolController.State.FAILED, receiver.currentState())
     }
 
+    @Test
+    fun emptyFileCompletesThroughOffsetNegotiationWithoutPayloadChunks() {
+        val senderFrames = mutableListOf<ByteArray>()
+        val receiverFrames = mutableListOf<ByteArray>()
+        val sender = RemoteTransferProtocolController(
+            RemoteTransferProtocolController.Role.SENDER, { senderFrames += it; true }, TestCallbacks()
+        )
+        val receiver = RemoteTransferProtocolController(
+            RemoteTransferProtocolController.Role.RECEIVER, { receiverFrames += it; true }, TestCallbacks()
+        )
+        val emptyHash = MessageDigest.getInstance("SHA-256").digest().joinToString("") { "%02x".format(it) }
+        val manifest = RemoteTransferManifest.Manifest(
+            transferId, listOf(RemoteTransferManifest.FileEntry("empty.bin", 0L, emptyHash))
+        )
+
+        assertTrue(sender.sendManifest(manifest, resume = true))
+        assertTrue(receiver.handleIncomingFrame(senderFrames.removeAt(0)))
+        assertTrue(receiver.approveIncoming())
+        assertTrue(sender.handleIncomingFrame(receiverFrames.removeAt(0)))
+        assertTrue(receiver.handleIncomingFrame(senderFrames.removeAt(0)))
+        assertTrue(sender.handleIncomingFrame(receiverFrames.removeAt(0)))
+        assertEquals(RemoteTransferProtocolController.State.FINALIZING, receiver.currentState())
+        assertEquals(RemoteTransferProtocolController.State.TRANSFERRING, sender.currentState())
+        assertTrue(receiver.confirmReceivingCompleted())
+        assertTrue(sender.handleIncomingFrame(receiverFrames.removeAt(0)))
+        assertEquals(RemoteTransferProtocolController.State.COMPLETED, sender.currentState())
+    }
+
 }
