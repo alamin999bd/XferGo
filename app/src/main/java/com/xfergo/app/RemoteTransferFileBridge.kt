@@ -333,11 +333,9 @@ internal class RemoteTransferFileBridge(
             require(part.renameTo(target)) { "Could not finalize received file: ${entry.name}" }
             output += target
         }
-        synchronized(partialFiles) { partialFiles.clear() }
         remoteCheckpointStore.delete(manifest.transferId)
         receiveCheckpoint = null
         receiveCompleted = true
-        receiveDirectory = null
         callbacks.onCompleted(output)
     }
 
