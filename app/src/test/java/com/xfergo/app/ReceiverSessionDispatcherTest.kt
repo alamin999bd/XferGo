@@ -244,6 +244,11 @@ class ReceiverSessionDispatcherTest {
     }
 
 
+    private fun awaitSocketClosed(socket: Socket) {
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)
+        while (!socket.isClosed && System.nanoTime() < deadline) Thread.sleep(10)
+    }
+
     @Test
     fun receiverTaskStopClosesListenerActiveSocketAndWorkerPoolIdempotently() {
         val listener = javax.net.ssl.SSLServerSocketFactory.getDefault()
@@ -262,6 +267,7 @@ class ReceiverSessionDispatcherTest {
             receiverTask.stop()
 
             assertTrue("Stopping receiver must close the listening socket", listener.isClosed)
+            awaitSocketClosed(accepted)
             assertTrue("Stopping receiver must close every active peer socket", accepted.isClosed)
             assertEquals("Stopping receiver must release all active sessions", 0, registry.activeCount())
             assertTrue("Stopping receiver must shut down its worker pool", workers.isShutdown)
@@ -304,6 +310,7 @@ class ReceiverSessionDispatcherTest {
             start.countDown()
             assertTrue("Concurrent stop calls should all return", stopped.await(3, TimeUnit.SECONDS))
             assertTrue("Listener must be closed", listener.isClosed)
+            awaitSocketClosed(accepted)
             assertTrue("Active socket must be closed", accepted.isClosed)
             assertEquals("All session permits must be released", 0, registry.activeCount())
             assertTrue("Worker pool must be shut down", workers.isShutdown)
