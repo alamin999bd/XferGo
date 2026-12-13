@@ -76,24 +76,28 @@ internal object RemoteResumeProtocol {
     fun decode(bytes: ByteArray, manifest: RemoteTransferManifest.Manifest): Pair<Kind, Checkpoint> {
         validateManifest(manifest)
         require(bytes.size in (FIXED_BYTES + 8)..MAX_FRAME_BYTES) { "Invalid remote resume frame size" }
-        val input = DataInputStream(ByteArrayInputStream(bytes))
-        require(input.readInt() == MARKER) { "Invalid remote resume marker" }
-        require(input.readUnsignedByte() == VERSION) { "Unsupported remote resume version" }
-        val kind = Kind.fromWire(input.readUnsignedByte())
-        val transferId = UUID(input.readLong(), input.readLong()).toString()
-        val digest = ByteArray(DIGEST_BYTES).also(input::readFully).toHex()
-        val count = input.readUnsignedShort()
-        require(count == manifest.files.size && count in 1..MAX_FILES) { "Remote resume file count mismatch" }
-        val offsets = List(count) { input.readLong() }
-        require(input.available() == 0) { "Unexpected trailing remote resume data" }
-        require(transferId == manifest.transferId) { "Remote resume transfer ID mismatch" }
-        require(digest == sha256(RemoteTransferManifest.encode(manifest))) {
-            "Remote resume manifest fingerprint mismatch"
+        return try {
+            val input = DataInputStream(ByteArrayInputStream(bytes))
+            require(input.readInt() == MARKER) { "Invalid remote resume marker" }
+            require(input.readUnsignedByte() == VERSION) { "Unsupported remote resume version" }
+            val kind = Kind.fromWire(input.readUnsignedByte())
+            val transferId = UUID(input.readLong(), input.readLong()).toString()
+            val digest = ByteArray(DIGEST_BYTES).also(input::readFully).toHex()
+            val count = input.readUnsignedShort()
+            require(count == manifest.files.size && count in 1..MAX_FILES) { "Remote resume file count mismatch" }
+            val offsets = List(count) { input.readLong() }
+            require(input.available() == 0) { "Unexpected trailing remote resume data" }
+            require(transferId == manifest.transferId) { "Remote resume transfer ID mismatch" }
+            require(digest == sha256(RemoteTransferManifest.encode(manifest))) {
+                "Remote resume manifest fingerprint mismatch"
+            }
+            offsets.forEachIndexed { index, offset ->
+                require(offset in 0L..manifest.files[index].size) { "Remote resume offset is outside the file" }
+            }
+            kind to Checkpoint(transferId, digest, offsets)
+        } catch (e: java.io.EOFException) {
+            throw IllegalArgumentException("Truncated remote resume message", e)
         }
-        offsets.forEachIndexed { index, offset ->
-            require(offset in 0L..manifest.files[index].size) { "Remote resume offset is outside the file" }
-        }
-        return kind to Checkpoint(transferId, digest, offsets)
     }
 
     private fun validateManifest(manifest: RemoteTransferManifest.Manifest) {
