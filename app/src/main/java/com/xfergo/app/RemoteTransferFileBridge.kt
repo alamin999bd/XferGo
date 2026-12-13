@@ -45,6 +45,7 @@ internal class RemoteTransferFileBridge(
     @Volatile private var currentManifest: RemoteTransferManifest.Manifest? = null
     @Volatile private var receiveDirectory: File? = null
     @Volatile private var receiving = false
+    @Volatile private var receiveCompleted = false
 
     init {
         require(receivedDirectory.exists() || receivedDirectory.mkdirs()) {
@@ -274,6 +275,8 @@ internal class RemoteTransferFileBridge(
             }
             partialFiles.clear()
         }
+        receiveCompleted = true
+        runCatching { folder.delete() }
         callbacks.onCompleted(output)
     }
 
@@ -314,6 +317,7 @@ internal class RemoteTransferFileBridge(
             partialFiles.clear()
         }
         cleanupStaged()
+        if (!receiveCompleted) runCatching { receiveDirectory?.deleteRecursively() }
         coordinator?.close()
         coordinator = null
     }
