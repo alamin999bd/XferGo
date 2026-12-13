@@ -54,7 +54,6 @@ internal class RemoteTransferFileBridge(
     private val remoteCheckpointStore = RemoteDurableCheckpointStore(
         File(receivedDirectory, ".xfergo-remote-checkpoints")
     )
-    private val partialFiles = mutableMapOf<Int, File>()
     private val stagedSources = mutableListOf<SourceStager.StagedSource>()
     @Volatile private var coordinator: RemoteSessionCoordinator? = null
     @Volatile private var remotePeerFingerprint: String? = null
@@ -62,7 +61,6 @@ internal class RemoteTransferFileBridge(
     @Volatile private var identityHandshake: RemoteIdentityHandshake? = null
     @Volatile private var protocol: RemoteTransferProtocolController? = null
     @Volatile private var currentManifest: RemoteTransferManifest.Manifest? = null
-    @Volatile private var receiveDirectory: File? = null
     @Volatile private var receiveCheckpoint: RemoteDurableCheckpointStore.Snapshot? = null
     @Volatile private var receiving = false
     @Volatile private var receiveCompleted = false
@@ -455,7 +453,6 @@ internal class RemoteTransferFileBridge(
         if (id != null) remoteCheckpointStore.delete(id)
         receiveCheckpoint = null
         receiving = false
-        receiveDirectory = null
     }
 
     private fun uniqueTarget(name: String): File {
@@ -497,7 +494,6 @@ internal class RemoteTransferFileBridge(
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
         io.shutdownNow()
-        synchronized(partialFiles) { partialFiles.clear() }
         // Keep a successfully persisted sender session across Activity/service teardown.
         // Completion, explicit cancellation or receiver decline removes it instead.
         if (persistedSenderTransferId == null) cleanupStaged()
