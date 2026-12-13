@@ -39,6 +39,15 @@ class RemoteSessionSecurityTest {
     }
 
     @Test
+    fun hashesSecretsAndComparesWithoutChangingTheirMeaning() {
+        val credentials = RemoteSessionSecurity.createCredentials(1_000L)
+        val hash = RemoteSessionSecurity.hashSecret(credentials.secret)
+        assertEquals(64, hash.length)
+        assertTrue(RemoteSessionSecurity.constantTimeEquals(hash, hash))
+        assertFalse(RemoteSessionSecurity.constantTimeEquals(hash, "0".repeat(64)))
+    }
+
+    @Test
     fun validatesBoundedWebRtcDescriptionsAndCandidates() {
         RemoteSessionSecurity.requireValidSdp("v=0\r\no=- 1 1 IN IP4 127.0.0.1")
         RemoteSessionSecurity.requireValidIceCandidate("candidate:1 1 UDP 1 192.0.2.1 9 typ host")
