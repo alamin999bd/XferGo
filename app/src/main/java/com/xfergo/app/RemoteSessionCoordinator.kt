@@ -206,6 +206,10 @@ internal class RemoteSessionCoordinator(
         if (!closed.get()) callbacks.onError(error.message ?: "Remote connection failed")
     }
 
+    private fun reportError(message: String) {
+        if (!closed.get()) callbacks.onError(message)
+    }
+
     private fun checkOpen() {
         check(!closed.get()) { "Remote session is closed" }
     }
