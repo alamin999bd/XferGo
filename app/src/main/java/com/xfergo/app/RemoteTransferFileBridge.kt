@@ -444,7 +444,16 @@ internal class RemoteTransferFileBridge(
             }
         } catch (error: Exception) {
             // A transport failure must preserve the staged session for a fresh QR pairing and explicit approval.
-            reportError(error.message ?: "Remote file sending failed")
+            // Terminal states already report their own reason through onStateChanged.
+            if (protocol?.currentState() !in setOf(
+                    RemoteTransferProtocolController.State.CANCELLED,
+                    RemoteTransferProtocolController.State.DECLINED,
+                    RemoteTransferProtocolController.State.COMPLETED,
+                    RemoteTransferProtocolController.State.FAILED
+                )
+            ) {
+                reportError(error.message ?: "Remote file sending failed")
+            }
         }
     }
 
