@@ -161,10 +161,10 @@ internal class RemoteTransferProtocolController(
             }
             RemoteControlFrame.Type.ERROR -> {
                 val messageText = message.payload.toString(Charsets.UTF_8)
-                fail("Remote peer: $messageText")
+                return fail("Remote peer: $messageText")
             }
         }
-        return state !in TERMINAL_STATES
+        return true
     }
 
     private fun handleChunk(chunk: RemoteDataFrame.Chunk): Boolean {
