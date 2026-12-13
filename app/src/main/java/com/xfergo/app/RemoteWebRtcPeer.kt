@@ -39,7 +39,7 @@ internal class RemoteWebRtcPeer(
         val configuration = PeerConnection.RTCConfiguration(listOf(stun)).apply {
             sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
         }
-        peerConnection = requireNotNull(factory.createPeerConnection(configuration, peerObserver)) {
+        peerConnection = requireNotNull(factory.createPeerConnection(configuration, createPeerObserver())) {
             "Could not create WebRTC peer connection"
         }
     }
@@ -170,7 +170,7 @@ internal class RemoteWebRtcPeer(
             }
         }
 
-    private val peerObserver = object : PeerConnection.Observer {
+    private fun createPeerObserver(): PeerConnection.Observer = object : PeerConnection.Observer {
         override fun onSignalingChange(state: PeerConnection.SignalingState) = Unit
         override fun onIceConnectionChange(state: PeerConnection.IceConnectionState) {
             callbacks.onConnectionState(state)
