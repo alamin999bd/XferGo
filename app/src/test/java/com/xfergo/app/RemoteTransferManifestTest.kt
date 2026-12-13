@@ -44,7 +44,7 @@ class RemoteTransferManifestTest {
         val many = RemoteTransferManifest.Manifest(
             transferId,
             (0 until RemoteTransferManifest.MAX_FILES).map {
-                RemoteTransferManifest.FileEntry(("x".repeat(245) + it.toString()).take(255), 1L, "d".repeat(64))
+                RemoteTransferManifest.FileEntry("x".repeat(255 - it.toString().length) + it.toString(), 1L, "d".repeat(64))
             }
         )
         assertThrows(IllegalArgumentException::class.java) { RemoteTransferManifest.encode(many) }
