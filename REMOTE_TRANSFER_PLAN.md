@@ -30,7 +30,7 @@ Sources:
 
 ## Security requirements before enabling remote sessions
 
-- Use cryptographically random, high-entropy pairing IDs and one-time secrets; Firebase records are nested under both the session ID and secret so the secret is required by the database path, not merely checked in client code.
+- Use cryptographically random, high-entropy pairing IDs and one-time secrets; Firebase records are nested under both the session ID and secret so the secret is required by the database path, not merely checked in client code. Database rules compare the app's epoch-second expiry against Firebase's server clock converted from milliseconds.
 - Expire pending sessions quickly and delete signaling data after completion/expiry.
 - Validate message type, size, session membership and state transitions.
 - Never accept file data through the signaling database.
