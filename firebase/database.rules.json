@@ -3,7 +3,7 @@
     "xfergoRemoteSessions": {
       "$sessionId": {
         ".read": "auth != null && data.exists() && data.child('expiresAt').val() > now",
-        ".write": "auth != null && (!data.exists() || data.child('ownerUid').val() == auth.uid)",
+        ".write": "auth != null && ((!data.exists() && newData.child('ownerUid').val() == auth.uid) || (data.exists() && data.child('ownerUid').val() == auth.uid))",
         ".validate": "newData.hasChildren(['ownerUid', 'secretHash', 'createdAt', 'expiresAt', 'offerSdp']) && newData.child('ownerUid').isString() && newData.child('secretHash').isString() && newData.child('secretHash').val().length == 64 && newData.child('createdAt').isNumber() && newData.child('expiresAt').isNumber() && newData.child('expiresAt').val() <= now + 180 && newData.child('expiresAt').val() > now && newData.child('offerSdp').isString() && newData.child('offerSdp').val().length <= 32768",
         "answerSdp": {
           ".write": "auth != null && !data.exists() && newData.isString() && newData.val().length <= 32768 && root.child('xfergoRemoteSessions').child($sessionId).child('expiresAt').val() > now && root.child('xfergoRemoteSessions').child($sessionId).child('ownerUid').val() != auth.uid",
