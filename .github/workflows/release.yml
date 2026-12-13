@@ -48,7 +48,7 @@ jobs:
           set -euo pipefail
           mkdir -p app/src/main/assets
           printf '%s' "$XFERGO_FIREBASE_CONFIG_JSON" > app/src/main/assets/google-services.json
-          jq -e '(.project_info.firebase_url | type == "string") and any(.client[]; .client_info.android_client_info.package_name == "com.xfergo.app")' app/src/main/assets/google-services.json >/dev/null
+          jq -e '(.project_info.project_id | type == "string") and any(.client[]; .client_info.android_client_info.package_name == "com.xfergo.app")' app/src/main/assets/google-services.json >/dev/null
       - name: Build signed Release APK
         run: gradle assembleRelease
       - name: Verify Release APK signature
