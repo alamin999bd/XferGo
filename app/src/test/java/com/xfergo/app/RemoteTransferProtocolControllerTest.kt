@@ -232,6 +232,7 @@ class RemoteTransferProtocolControllerTest {
         assertTrue(receiver.approveIncoming())
         assertTrue(sender.handleIncomingFrame(receiverFrames.removeAt(0)))
         assertTrue(receiver.handleIncomingFrame(senderFrames.removeAt(0)))
+        assertTrue(receiver.sendResumeResponse(listOf(0L), listOf(MessageDigest.getInstance("SHA-256"))))
         assertTrue(sender.handleIncomingFrame(receiverFrames.removeAt(0)))
         assertEquals(RemoteTransferProtocolController.State.FINALIZING, receiver.currentState())
         assertEquals(RemoteTransferProtocolController.State.TRANSFERRING, sender.currentState())
