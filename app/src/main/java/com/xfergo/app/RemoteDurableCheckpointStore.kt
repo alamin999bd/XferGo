@@ -115,23 +115,34 @@ internal class RemoteDurableCheckpointStore(
         val directory = transferDirectory(manifest.transferId)
         val record = File(directory, RECORD_NAME)
         if (!record.isFile) return null
-        return try {
-            val value = DataInputStream(FileInputStream(record)).use { input ->
+        val value = try {
+            DataInputStream(FileInputStream(record)).use { input ->
                 require(input.readInt() == MAGIC && input.readInt() == VERSION)
                 val id = input.readUTF()
                 val fingerprint = input.readUTF()
                 val digest = input.readUTF()
                 val updated = input.readLong()
                 val count = input.readInt()
-                require(count == manifest.files.size)
+                require(count in 1..RemoteTransferManifest.MAX_FILES)
                 val offsets = List(count) { input.readLong() }
                 require(input.read() == -1)
                 Snapshot(id, fingerprint, digest, offsets,
                     offsets.indices.map { File(directory, partialName(it)) }, updated)
             }
-            require(value.transferId == manifest.transferId)
-            require(value.receiverFingerprint == receiverFingerprint)
-            require(value.manifestSha256 == manifestDigest(manifest))
+        } catch (_: Exception) {
+            directory.deleteRecursively()
+            return null
+        }
+
+        // A mismatched caller must not be able to destroy another receiver's saved data.
+        if (value.transferId != manifest.transferId ||
+            value.receiverFingerprint != receiverFingerprint ||
+            value.manifestSha256 != manifestDigest(manifest) ||
+            value.offsets.size != manifest.files.size
+        ) return null
+
+        return try {
+            require(value.updatedAtMillis > 0L)
             require(value.offsets.indices.all { i -> value.offsets[i] in 0L..manifest.files[i].size })
             val canonicalDirectory = directory.canonicalFile
             value.partialFiles.forEachIndexed { index, partial ->
