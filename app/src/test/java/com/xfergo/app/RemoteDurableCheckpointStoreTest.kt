@@ -124,6 +124,20 @@ class RemoteDurableCheckpointStoreTest {
     }
 
     @Test
+    fun rejectsMalformedReceiverFingerprint() {
+        val root = Files.createTempDirectory("xfergo-remote-fingerprint-").toFile()
+        try {
+            val store = RemoteDurableCheckpointStore(root)
+            assertThrows(IllegalArgumentException::class.java) {
+                store.create(manifest(), "not-a-sha256-fingerprint")
+            }
+            assertEquals(0, root.listFiles()?.size ?: 0)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun rejectsUnsafeOrUnknownTransferIds() {
         val (root, store) = store()
         try {
