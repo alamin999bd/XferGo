@@ -31,6 +31,7 @@ class RemoteResumeIntegrationTest {
             val firstSender = sender(firstSenderFrames)
             assertTrue(firstSender.sendManifest(manifest, resume = true))
             assertTrue(firstReceiver.handleIncomingFrame(firstSenderFrames.removeAt(0)))
+            firstStore.create(manifest, localFingerprint, remoteFingerprint)
             assertTrue(firstReceiver.approveIncoming())
             assertTrue(firstSender.handleIncomingFrame(firstReceiverFrames.removeAt(0)))
             assertEquals(RemoteTransferProtocolController.State.WAITING_FOR_RESUME, firstSender.currentState())
