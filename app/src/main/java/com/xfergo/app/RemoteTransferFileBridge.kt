@@ -14,6 +14,13 @@ internal data class RemoteTransferFileSource(
     val open: () -> InputStream
 )
 
+internal data class RemoteSavedTransferSummary(
+    val transferId: String,
+    val fileNames: List<String>,
+    val totalBytes: Long,
+    val createdAtMillis: Long
+)
+
 /**
  * Bridges Android file streams to the validated WebRTC transfer protocol.
  * Firebase is used only by RemoteSessionCoordinator for temporary signaling.
@@ -26,6 +33,7 @@ internal class RemoteTransferFileBridge(
     interface Callbacks {
         fun onPairingReady(payload: String)
         fun onConnectionChanged(connected: Boolean)
+        fun onIdentityAuthenticated() {}
         fun onIncomingRequest(files: List<RemoteTransferManifest.FileEntry>)
         fun onProgress(sentOrReceived: Long, total: Long)
         fun onCompleted(receivedFiles: List<File>)
@@ -174,6 +182,40 @@ internal class RemoteTransferFileBridge(
         }
     }
 
+    fun pendingSenderTransfers(): List<RemoteSavedTransferSummary> =
+        senderResumeStore.loadPendingRecords().map { record ->
+            RemoteSavedTransferSummary(
+                record.transferId,
+                record.sources.map { it.name },
+                record.sources.fold(0L) { total, source -> Math.addExact(total, source.size) },
+                record.createdAtMillis
+            )
+        }
+
+    fun resumeSavedTransfer(transferId: String) {
+        checkOpen()
+        require(protocol?.currentState() == RemoteTransferProtocolController.State.IDLE) {
+            "A remote transfer is already active or this device is not the sender"
+        }
+        require(identityHandshake?.isAuthenticated() == true) {
+            "Verify the new QR pairing before resuming a saved transfer"
+        }
+        val peerFingerprint = remotePeerFingerprint
+            ?: error("Verified remote device identity is unavailable")
+        val restored = senderResumeStore.restore(transferId, peerFingerprint)
+            ?: error("Saved transfer cannot be restored for this device or peer")
+        synchronized(stagedSources) {
+            require(stagedSources.isEmpty()) { "Another staged transfer is already loaded" }
+            stagedSources.addAll(restored.stagedSources)
+        }
+        currentManifest = restored.manifest
+        persistedSenderTransferId = restored.manifest.transferId
+        senderStreamingStarted.set(false)
+        check(protocol?.sendManifest(restored.manifest, resume = true) == true) {
+            "Could not request approval to resume the saved transfer"
+        }
+    }
+
     fun approveIncoming(): Boolean {
         checkOpen()
         val manifest = currentManifest ?: return false
@@ -204,7 +246,10 @@ internal class RemoteTransferFileBridge(
             identity = localIdentity,
             sign = { challenge -> RemoteDeviceIdentity.signChallenge(challenge) },
             sendFrame = { bytes -> coordinator?.sendFrame(bytes) == true },
-            onAuthenticated = { fingerprint -> remotePeerFingerprint = fingerprint }
+            onAuthenticated = { fingerprint ->
+                remotePeerFingerprint = fingerprint
+                if (!closed.get()) callbacks.onIdentityAuthenticated()
+            }
         )
     }
 
@@ -359,8 +404,8 @@ internal class RemoteTransferFileBridge(
                 completedBefore += staged.size
             }
         } catch (error: Exception) {
+            // A transport failure must preserve the staged session for a fresh QR pairing and explicit approval.
             reportError(error.message ?: "Remote file sending failed")
-            protocol?.cancel()
         }
     }
 
