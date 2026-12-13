@@ -1,6 +1,6 @@
 # XferGo Project Progress
 
-Last updated: 2026-12-13 (remote-resume audit)
+Last updated: 2026-12-13 (remote resume implementation)
 
 ## Product decisions
 - Android app: XferGo.
@@ -40,13 +40,13 @@ Last updated: 2026-12-13 (remote-resume audit)
 - [x] Protocol v2 negotiation and compatibility path: versioned header + explicit ACK; same-pinned-certificate reconnect for legacy fallback only if the peer closes before ACK. No fallback on TLS/fingerprint failure. Older installed APK interoperability still needs two-device testing.
 - [x] Private binary resume manifest store with strict validation, atomic replacement, 20-record cap and seven-day expiry; unit tested.
 - [x] Immutable sender source staging: ContentResolver streams are copied to app-private no-backup storage, size/hash checked and fsynced; 2 GiB quota, 16 MiB reserve and seven-day stale cleanup.
-- [ ] Remote receiver checkpoint writer is not connected to the live WebRTC DataChannel receive path. Remote partial files are currently written directly by RemoteTransferFileBridge; remote durable resume is not implemented.
-- [ ] The authenticated resume negotiation described for LAN/TCP is not implemented in the WebRTC remote protocol. Remote sender and receiver do not yet exchange resume requests, checkpoint offsets or acknowledgements.
-- [ ] Remote sender Resume/Cancel UI is not connected to saved WebRTC sessions. The existing LAN Resume/Cancel UI is separate and must not be mistaken for remote resume.
-- [ ] The LAN resume manifest format v3 does not currently drive the remote WebRTC transfer. Remote completed-file recovery is not implemented.
+- [x] Live WebRTC receiver writes each accepted chunk through RemoteDurableCheckpointStore; file bytes are fsynced before committed offsets are persisted. Incomplete checkpoints survive bridge/process teardown and are bound to local and verified remote stable identities.
+- [x] WebRTC remote protocol has its own bounded RESUME_REQUEST/RESUME_RESPONSE frames. Fresh receiver approval is required before the sender requests offsets; sender payload is blocked until the receiver returns validated committed offsets.
+- [x] Remote sender saved-session discovery, Resume and Cancel actions are connected to RemoteSenderResumeStore. Resume requires a fresh QR pairing, stable identity verification and fresh receiver approval; the LAN Resume UI remains separate.
+- [x] Remote WebRTC uses its own identity-bound checkpoint format, reconstructs SHA-256 state by re-hashing committed partial bytes, resumes from verified offsets and verifies final size/hash before finalization. The LAN manifest format v3 remains separate.
 - [x] Added LAN/TCP receiver checkpoint coordinator tests. These do not exercise the remote WebRTC transfer path.
 - [x] Added LAN/TCP multi-file recovery tests. Remote WebRTC multi-file resume remains unimplemented.
-- [x] Aligned LAN/TCP receiver partial cleanup with its seven-day resume retention window. Remote WebRTC checkpoint retention is separate and not yet integrated.
+- [x] LAN/TCP and remote WebRTC checkpoint retention are both bounded to seven days, with separate stores and cleanup paths.
 - [x] Integrated negotiated chunk-frame transfer and durable resume into LocalTransferEngine for LAN/TCP. This does not apply to the separate WebRTC remote transfer implementation.
 
 ## Automated CI verification
@@ -85,7 +85,7 @@ Last updated: 2026-12-13 (remote-resume audit)
 - [x] Extracted `ReceiverApprovalGate` and wired LocalTransferEngine's production receive path to its one-shot decision. Added six tests for explicit approval, explicit decline, timeout, cancellation, first-decision-wins and concurrent approval/cancel races. Build #285 passed all unit tests, Debug APK build, APK artifact upload and Source ZIP packaging/upload. Three intermediate builds (#282–#284) failed on the temporary refactor (`accepted` local reference); corrected before #285.
 - [ ] Physical AndroidKeyStore identity creation + actual receiver approval UI test on device. Two-device LAN interoperability, low-storage behavior, end-to-end duplicate-name behavior and actual older-APK compatibility remain pending.
 - [x] Concurrent receiving for up to two senders is implemented and JVM loopback-tested; physical multi-device confirmation remains pending. Group sending to up to 10 receivers remains sequential.
-- [ ] Online/remote transfer; architecture and provider requirements are documented in REMOTE_TRANSFER_PLAN.md. No provider or credentials are configured.
+- [x] Optional Internet/remote transfer implemented with Firebase signaling and WebRTC direct DataChannel (STUN-only). TURN relay is not configured; carrier NAT/firewall may prevent some connections. Physical cross-network acceptance remains pending.
 - [x] Public Downloads/MediaStore save added for Android 10+; older Android versions use SAF export. Device verification remains pending.
 - [ ] Physical-device verification: install/launch, QR camera scan, NSD discovery, hotspot compatibility, TLS fingerprint mismatch, correct/incorrect PIN, cancel, pause/resume, retry, large files and Received Files operations.
 - [x] Configured all four XferGo signing secrets and completed Signed Android Release workflow #1, attempt 2 (run ID 49046347988) on 2026-12-13. Build, keystore decode, v2 APK signature verification and artifact upload all succeeded.
@@ -341,3 +341,12 @@ No keystore, private key or password is committed to the repository. Do not repl
 - Transport interruption no longer triggers an automatic CANCEL that deletes sender staging. Explicit cancellation and receiver decline still clean the saved sender session.
 - Added tests for resume frame bounds, no resume before approval, no sender chunks before the offset response, resumed hash verification and receiver checkpoint store recreation.
 - CI validation for the latest resume protocol/UI changes is pending. Physical two-device reconnect/process-restart acceptance tests remain pending.
+
+
+## Latest remote resume status (2026-12-13)
+
+- Stable per-install Android Keystore P-256 identity handshake is integrated into fresh QR-secret-protected WebRTC pairing. DTLS fingerprints remain transport-only.
+- Live receiver checkpointing and approved resume negotiation are integrated. Receiver re-hashes saved partial bytes before returning offsets; sender verifies its staged source snapshots and continues from the accepted offset.
+- Saved sender transfers are discoverable after process restart and offer Resume/Cancel controls. A new QR pairing and receiver approval are required for each resume.
+- Latest verified CI before the most recent small UI/test refinements: #553 passed all unit tests, Debug APK build, APK artifact upload and Source ZIP packaging/upload. #554 (deterministic ECDSA tamper-test correction) and #555 (saved-transfer Cancel UI) are running.
+- Physical Android Keystore persistence, actual process-kill/restart behavior on device, two-device interruption/reconnect, LAN and cross-network acceptance, storage pressure, and STUN-only carrier compatibility remain unverified. Do not mark the app final/production-ready until these are tested.
