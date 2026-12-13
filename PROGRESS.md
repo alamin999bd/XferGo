@@ -243,7 +243,9 @@ No keystore, private key or password is committed to the repository. Do not repl
 - [x] Checkpoint offsets are persisted only after the partial file is flushed with `fsync`; restore truncates uncommitted tails to the last saved offset.
 - [x] Records are bound to the transfer ID, receiver fingerprint and encoded manifest SHA-256. A mismatched receiver or changed manifest is rejected without deleting the valid saved checkpoint.
 - [x] Added a 10 GiB total retained-partial-data quota, a 20-transfer count limit, and seven-day expiry cleanup.
-- [x] Added unit tests for durable offsets, tail truncation, sequential file order, identity/manifest mismatch, invalid transfer IDs, storage quota and expiry.
-- [x] CI #486 (run ID 49064523436) passed for the preceding checkpoint-store and test-compilation change.
-- [ ] CI #489/#490 exposed a flaky expiry test caused by a 1 ms retention window; the test now uses a stable 60-second window and explicit future cleanup time. Verify the corrected test in the latest CI before proceeding.
+- [x] Added unit tests for durable offsets, tail truncation, sequential file order, identity/manifest mismatch, invalid transfer IDs, storage quota, expiry and malformed receiver fingerprints.
+- [x] Receiver fingerprints are now validated as either 64 hexadecimal SHA-256 characters or the colon-separated 32-byte SHA-256 form.
+- [x] CI #486 (run ID 49064523436) passed for the initial checkpoint-store foundation.
+- [x] CI #491 (run ID 49064965372, commit b610f1c) passed: Firebase config step, all unit tests, Debug APK build, Debug APK artifact upload and Source ZIP artifact upload succeeded.
+- [ ] Latest strict-fingerprint validation and progress-document commits are still undergoing their own CI checks; confirm the newest run before declaring this checkpoint foundation green.
 - [ ] This store is not yet connected to the WebRTC DataChannel controller, remote sender staging, reconnect negotiation, fresh QR pairing or per-reconnect receiver approval. Do not claim Internet/remote resume is operational until those integrations and interruption/reconnect tests pass.
