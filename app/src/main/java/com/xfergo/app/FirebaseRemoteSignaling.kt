@@ -44,7 +44,7 @@ internal class FirebaseRemoteSignaling(
                 "expiresAt" to credentials.expiresAtEpochSeconds,
                 "offerSdp" to offerSdp
             )
-            sessionsRoot.child(credentials.sessionId).setValue(record)
+            sessionReference(credentials).setValue(record)
                 .addOnSuccessListener { onComplete() }
                 .addOnFailureListener { onError(it) }
         }
@@ -78,7 +78,7 @@ internal class FirebaseRemoteSignaling(
                 onError(IllegalStateException("The session owner cannot publish the guest answer"))
                 return@readAuthorizedSession
             }
-            val sessionRef = sessionsRoot.child(credentials.sessionId)
+            val sessionRef = sessionReference(credentials)
             sessionRef.child("guestUid").setValue(user.uid)
                 .addOnSuccessListener {
                     sessionRef.child("answerSdp").setValue(answerSdp)
@@ -101,7 +101,7 @@ internal class FirebaseRemoteSignaling(
                 onError(IllegalStateException("Only the session owner can wait for its answer"))
                 return@readAuthorizedSession
             }
-            val ref = sessionsRoot.child(credentials.sessionId).child("answerSdp")
+            val ref = sessionReference(credentials).child("answerSdp")
             val listener = object : ValueEventListener {
                 override fun onDataChange(value: DataSnapshot) {
                     val answer = value.getValue(String::class.java) ?: return
@@ -141,7 +141,7 @@ internal class FirebaseRemoteSignaling(
                 "sdpMid" to candidate.sdpMid,
                 "sdpMLineIndex" to candidate.sdpMLineIndex
             )
-            sessionsRoot.child(credentials.sessionId).child(path).push().setValue(value)
+            sessionReference(credentials).child(path).push().setValue(value)
                 .addOnSuccessListener { onComplete() }
                 .addOnFailureListener { onError(it) }
         }
@@ -161,7 +161,7 @@ internal class FirebaseRemoteSignaling(
                 return@readAuthorizedSession
             }
             val path = if (remoteRole == PeerRole.HOST) "hostCandidates" else "guestCandidates"
-            val ref = sessionsRoot.child(credentials.sessionId).child(path)
+            val ref = sessionReference(credentials).child(path)
             val listener = object : ChildEventListener {
                 override fun onChildAdded(value: DataSnapshot, previousChildName: String?) {
                     val sdp = value.child("candidate").getValue(String::class.java) ?: return
@@ -196,7 +196,7 @@ internal class FirebaseRemoteSignaling(
             return
         }
         withUser(onError) { user ->
-            val sessionRef = sessionsRoot.child(credentials.sessionId)
+            val sessionRef = sessionReference(credentials)
             sessionRef.get()
                 .addOnSuccessListener { snapshot ->
                     if (!snapshot.exists()) {
@@ -221,6 +221,9 @@ internal class FirebaseRemoteSignaling(
         }
     }
 
+    private fun sessionReference(credentials: RemoteSessionSecurity.Credentials): DatabaseReference =
+        sessionsRoot.child(credentials.sessionId).child(credentials.secret)
+
     private fun readAuthorizedSession(
         credentials: RemoteSessionSecurity.Credentials,
         onError: (Exception) -> Unit,
@@ -235,7 +238,7 @@ internal class FirebaseRemoteSignaling(
             return
         }
         withUser(onError) { user ->
-            sessionsRoot.child(credentials.sessionId).get()
+            sessionReference(credentials).get()
                 .addOnSuccessListener { snapshot ->
                     if (!snapshot.exists()) {
                         onError(IllegalStateException("Remote pairing session was not found"))
