@@ -62,7 +62,7 @@ class RemoteSenderResumeStoreTest {
     fun expiryDeletesOnlyOwnedStagedFilesAndMetadata() {
         val f = fixture()
         f.store.save(f.manifest, peerFingerprint, listOf(f.staged), nowMillis = 10_000L)
-        assertEquals(1, f.store.cleanupExpired(nowMillis = 10_000L + 60_000L))
+        assertEquals(1, f.store.cleanupExpired(nowMillis = 10_000L + 8L * 24L * 60L * 60L * 1000L))
         assertNull(f.store.load(transferId))
         assertFalse(f.staged.file.exists())
     }
