@@ -78,12 +78,13 @@ internal class FirebaseRemoteSignaling(
                 onError(IllegalStateException("The session owner cannot publish the guest answer"))
                 return@readAuthorizedSession
             }
-            val updates = mapOf<String, Any>(
-                "answerSdp" to answerSdp,
-                "guestUid" to user.uid
-            )
-            sessionsRoot.child(credentials.sessionId).updateChildren(updates)
-                .addOnSuccessListener { onComplete() }
+            val sessionRef = sessionsRoot.child(credentials.sessionId)
+            sessionRef.child("guestUid").setValue(user.uid)
+                .addOnSuccessListener {
+                    sessionRef.child("answerSdp").setValue(answerSdp)
+                        .addOnSuccessListener { onComplete() }
+                        .addOnFailureListener { onError(it) }
+                }
                 .addOnFailureListener { onError(it) }
         }
     }
