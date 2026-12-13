@@ -270,3 +270,11 @@ No keystore, private key or password is committed to the repository. Do not repl
 - [x] Sender staged files and metadata are retained when the remote bridge is closed after a saved session exists; normal completion and explicit cancellation/receiver decline delete the saved record and owned staged files.
 - [x] Sending is blocked if the established remote peer fingerprint is not available; no unbound sender resume record is created.
 - [ ] Process-restart restoration, saved-session discovery/reconnect UI, resume negotiation, receiver checkpoint integration and offset-based chunk continuation are not yet implemented. Remote resume is not operational until those pieces and interruption/reconnect tests pass.
+
+
+## Remote sender process-restart restore primitives (2026-12-13)
+- [x] Added bounded, expiry-aware enumeration of saved sender records for a future interrupted-transfer discovery UI.
+- [x] Added process-restart restoration of the canonical manifest and immutable staged-source handles, but only after re-validating the newly established DTLS peer fingerprint, manifest digest, canonical staging paths, file sizes and SHA-256 hashes.
+- [x] Added tests for store recreation, saved-record discovery, valid restoration, changed peer rejection and staged-byte tampering rejection.
+- [ ] The bridge/UI does not yet invoke these restore primitives; restored sessions are not yet exposed to users and no remote resume handshake or receiver checkpoint integration exists. Remote resume remains unavailable.
+- [ ] CI must pass before treating these changes as verified.
