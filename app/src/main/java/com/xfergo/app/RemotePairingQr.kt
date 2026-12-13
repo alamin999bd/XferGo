@@ -25,12 +25,16 @@ internal object RemotePairingQr {
         require(uri.scheme == "xfergo" && uri.host == "remote" && uri.path.isNullOrEmpty()) {
             "Unrecognized remote pairing QR"
         }
-        val params = uri.rawQuery.orEmpty().split("&").filter { it.isNotBlank() }
-            .associate { part ->
-                val separator = part.indexOf('=')
-                require(separator > 0) { "Invalid remote pairing QR field" }
-                part.substring(0, separator) to part.substring(separator + 1)
-            }
+        val parts = uri.rawQuery.orEmpty().split("&").filter { it.isNotBlank() }
+        require(parts.size == 4) { "Remote pairing QR must contain exactly four fields" }
+        val params = linkedMapOf<String, String>()
+        parts.forEach { part ->
+            val separator = part.indexOf('=')
+            require(separator > 0) { "Invalid remote pairing QR field" }
+            val key = part.substring(0, separator)
+            require(!params.containsKey(key)) { "Duplicate remote pairing QR field" }
+            params[key] = part.substring(separator + 1)
+        }
         require(params.keys == setOf("v", "id", "secret", "exp")) { "Missing or unexpected remote QR fields" }
         require(params["v"] == "1") { "Unsupported remote QR version" }
         val sessionId = params["id"] ?: error("Missing remote session ID")
