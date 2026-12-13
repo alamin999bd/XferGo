@@ -32,7 +32,7 @@ class RemoteSenderResumeStoreTest {
         )
         return Fixture(
             root, stager, staged, manifest,
-            RemoteSenderResumeStore(java.io.File(root, "records"), java.io.File(stagingDirectory, "xfergo-staging"))
+            RemoteSenderResumeStore(java.io.File(root, "records"), java.io.File(stagingDirectory.absolutePath + "/xfergo-staging"))
         )
     }
 
