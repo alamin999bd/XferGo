@@ -214,7 +214,7 @@ private fun RemoteTransferScreen(context: Context, onBack: () -> Unit) {
             override fun onIncomingRequest(files: List<RemoteTransferManifest.FileEntry>) { MainHandler.post { pendingFiles = files; totalBytes = files.sumOf { it.size }; status = "A phone wants to send ${files.size} file(s). Review and approve before receiving." } }
             override fun onProgress(sentOrReceived: Long, total: Long) { MainHandler.post { currentBytes = sentOrReceived; if (total > 0L) progress = (sentOrReceived.toDouble() / total).toFloat().coerceIn(0f, 1f) } }
             override fun onCompleted(receivedFiles: List<File>) { MainHandler.post { pendingFiles = emptyList(); progress = 1f; savedTransfers = bridge?.pendingSenderTransfers().orEmpty(); status = if (receivedFiles.isEmpty()) "Files sent successfully." else "Received ${receivedFiles.size} file(s) in XferGo." } }
-            override fun onError(message: String) { MainHandler.post { status = message } }
+            override fun onError(message: String) { MainHandler.post { status = message; savedTransfers = bridge?.pendingSenderTransfers().orEmpty() } }
         })
     }
 
