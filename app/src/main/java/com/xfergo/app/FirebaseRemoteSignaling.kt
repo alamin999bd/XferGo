@@ -1,5 +1,8 @@
 package com.xfergo.app
 
+import android.content.Context
+import com.google.firebase.FirebaseApp
+import com.google.firebase.FirebaseOptions
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.database.ChildEventListener
@@ -249,4 +252,55 @@ internal class FirebaseRemoteSignaling(
             }
             .addOnFailureListener { onError(it) }
     }
+
+    companion object {
+        /**
+         * Loads the owner's Firebase Android config from app/src/main/assets/google-services.json.
+         * Returns null when no matching app/database config is installed, leaving LAN mode unaffected.
+         */
+        fun createIfConfigured(context: Context): FirebaseRemoteSignaling? = runCatching {
+            val json = context.assets.open("google-services.json").bufferedReader().use { it.readText() }
+            val root = org.json.JSONObject(json)
+            val project = root.getJSONObject("project_info")
+            val clients = root.getJSONArray("client")
+            val client = (0 until clients.length())
+                .map { clients.getJSONObject(it) }
+                .firstOrNull {
+                    it.getJSONObject("client_info").getJSONObject("android_client_info")
+                        .optString("package_name") == "com.xfergo.app"
+                } ?: return null
+            val clientInfo = client.getJSONObject("client_info")
+            val appId = clientInfo.optString("mobilesdk_app_id")
+            val apiKeys = client.optJSONArray("api_key") ?: return null
+            val apiKey = (0 until apiKeys.length())
+                .map { apiKeys.getJSONObject(it).optString("current_key") }
+                .firstOrNull { it.isNotBlank() } ?: return null
+            val projectId = project.optString("project_id")
+            val senderId = project.optString("project_number")
+            val databaseUrl = project.optString("firebase_url")
+            if (appId.isBlank() || projectId.isBlank() || senderId.isBlank() || databaseUrl.isBlank()) {
+                return null
+            }
+            val options = FirebaseOptions.Builder()
+                .setApplicationId(appId)
+                .setApiKey(apiKey)
+                .setProjectId(projectId)
+                .setGcmSenderId(senderId)
+                .setDatabaseUrl(databaseUrl)
+                .apply {
+                    val bucket = project.optString("storage_bucket")
+                    if (bucket.isNotBlank()) setStorageBucket(bucket)
+                }
+                .build()
+            val app = FirebaseApp.getApps(context).firstOrNull { it.name == FirebaseApp.DEFAULT_APP_NAME }
+                ?: FirebaseApp.initializeApp(context, options)
+                ?: return null
+            val database = FirebaseDatabase.getInstance(app, databaseUrl)
+            FirebaseRemoteSignaling(
+                FirebaseAuth.getInstance(app),
+                database.getReference("xfergoRemoteSessions")
+            )
+        }.getOrNull()
+    }
+
 }
