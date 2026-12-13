@@ -72,6 +72,9 @@ class RemoteTransferProtocolControllerTest {
         assertTrue(receiver.handleIncomingFrame(senderFrames.removeAt(0)))
         assertEquals(2, receiverCallbacks.chunks.size)
         assertTrue(receiver.finishReceiving())
+        assertEquals(RemoteTransferProtocolController.State.FINALIZING, receiver.currentState())
+        assertEquals(RemoteTransferProtocolController.State.TRANSFERRING, sender.currentState())
+        assertTrue(receiver.confirmReceivingCompleted())
         assertTrue(sender.handleIncomingFrame(receiverFrames.removeAt(0)))
         assertEquals(RemoteTransferProtocolController.State.COMPLETED, sender.currentState())
     }
