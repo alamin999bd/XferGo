@@ -2,12 +2,10 @@ package com.xfergo.app
 
 import java.io.Closeable
 import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Owns independent approval/cancellation/socket state for concurrent receive sessions.
- * Network admission is bounded by ReceiverSessionCapacity.
+ * Registry lifecycle mutations are serialized so shutdown cannot race with admission.
  */
 internal class ReceiverSessionRegistry(
     private val capacity: ReceiverSessionCapacity = ReceiverSessionCapacity()
@@ -17,25 +15,29 @@ internal class ReceiverSessionRegistry(
         private val permit: ReceiverSessionCapacity.Permit
     ) : Closeable {
         val approval = ReceiverApprovalGate()
-        private val cancelled = AtomicBoolean(false)
+        @Volatile private var cancelled = false
         @Volatile private var socket: Closeable? = null
 
+        @Synchronized
         fun attachSocket(value: Closeable) {
             socket = value
-            if (cancelled.get()) runCatching { value.close() }
+            if (cancelled) runCatching { value.close() }
         }
 
         fun approve(accepted: Boolean): Boolean =
-            if (cancelled.get()) false else approval.approve(accepted)
+            if (isCancelled()) false else approval.approve(accepted)
 
+        @Synchronized
         fun cancel(): Boolean {
-            val changed = cancelled.compareAndSet(false, true)
+            if (cancelled) return false
+            cancelled = true
             approval.cancel()
             runCatching { socket?.close() }
-            return changed
+            return true
         }
 
-        fun isCancelled(): Boolean = cancelled.get()
+        @Synchronized
+        fun isCancelled(): Boolean = cancelled
 
         override fun close() {
             cancel()
@@ -43,39 +45,33 @@ internal class ReceiverSessionRegistry(
         }
     }
 
-    private val sessions = ConcurrentHashMap<String, Session>()
-    private val closed = AtomicBoolean(false)
+    private val lock = Any()
+    private val sessions = LinkedHashMap<String, Session>()
+    private var closed = false
 
-    fun open(id: String = UUID.randomUUID().toString()): Session? {
-        if (closed.get()) return null
-        val permit = capacity.tryAcquire() ?: return null
-        val session = Session(id, permit)
-        if (closed.get() || sessions.putIfAbsent(id, session) != null) {
-            session.close()
-            return null
-        }
-        if (closed.get() && sessions.remove(id, session)) {
-            session.close()
-            return null
-        }
-        return session
+    fun open(id: String = UUID.randomUUID().toString()): Session? = synchronized(lock) {
+        if (closed || sessions.containsKey(id)) return@synchronized null
+        val permit = capacity.tryAcquire() ?: return@synchronized null
+        Session(id, permit).also { sessions[id] = it }
     }
 
-    fun find(id: String): Session? = sessions[id]
+    fun find(id: String): Session? = synchronized(lock) { sessions[id] }
 
-    fun finish(id: String): Boolean {
-        val session = sessions.remove(id) ?: return false
+    fun finish(id: String): Boolean = synchronized(lock) {
+        val session = sessions.remove(id) ?: return@synchronized false
         session.close()
-        return true
+        true
     }
 
-    fun activeCount(): Int = sessions.size
+    fun activeCount(): Int = synchronized(lock) { sessions.size }
 
     override fun close() {
-        if (!closed.compareAndSet(false, true)) return
-        sessions.values.toList().forEach { session ->
-            if (sessions.remove(session.id, session)) session.close()
+        val toClose = synchronized(lock) {
+            if (closed) return
+            closed = true
+            capacity.close()
+            sessions.values.toList().also { sessions.clear() }
         }
-        capacity.close()
+        toClose.forEach { it.close() }
     }
 }
