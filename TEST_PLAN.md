@@ -151,7 +151,7 @@ Do not call the app production-ready until the real-device tests above have been
 - [x] Zero-byte remote files complete through offset negotiation without sending data chunks.
 - [x] Receiver finalization copies and re-verifies files before sending COMPLETED; abandoned temporary finalization copies are cleaned on next startup.
 - [x] Saved sender transfers have Resume and Cancel controls. Ending a remote session closes the connection but preserves incomplete sender/receiver checkpoints; explicit Cancel discards them.
-- [x] CI #598 passed unit tests, Debug APK build, APK artifact upload and Source ZIP packaging/upload, including non-blocking TLS cancellation and DataChannel-close recovery tests.
+- [x] CI #603 passed all 199 unit tests, Debug APK build, APK artifact upload and Source ZIP packaging/upload, including non-blocking TLS cancellation and DataChannel-close recovery tests.
 
 ### Physical-device checks still pending
 
