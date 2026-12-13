@@ -259,14 +259,14 @@ private fun RemoteTransferScreen(context: Context, onBack: () -> Unit) {
                     }
                 }
             }
-            Button(onClick = { picker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth(), enabled = connected) { Text("Choose files") }
+            Button(onClick = { picker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth(), enabled = connected && identityReady) { Text("Choose files") }
             if (selectedFiles.isNotEmpty()) {
                 Text("${selectedFiles.size} file(s) selected", color = MaterialTheme.colorScheme.onSurface)
                 Button(onClick = {
                     val sources = selectedFiles.map { file -> RemoteTransferFileSource(file.name, file.size) { context.contentResolver.openInputStream(file.uri) ?: error("Cannot open ${file.name}") } }
                     runCatching { bridge?.sendFiles(sources) ?: error("Remote session is unavailable") }.onFailure { status = it.message ?: "Could not start sending" }
                     status = "Preparing files and waiting for receiver approval…"
-                }, modifier = Modifier.fillMaxWidth(), enabled = connected) { Text("Send selected files") }
+                }, modifier = Modifier.fillMaxWidth(), enabled = connected && identityReady) { Text("Send selected files") }
             }
         } else if (role == "join") {
             Text("RECEIVER", color = Cyan, fontWeight = FontWeight.Bold, fontSize = 12.sp)
@@ -284,7 +284,8 @@ private fun RemoteTransferScreen(context: Context, onBack: () -> Unit) {
                 Button(onClick = { if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) scanning = true else cameraPermission.launch(Manifest.permission.CAMERA) }, modifier = Modifier.fillMaxWidth()) { Text("Scan pairing QR") }
             }
         }
-        if (connected) Text("● SECURE PEER CONNECTION", color = Cyan, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+        if (connected) Text("● PEER CONNECTION OPEN", color = Muted, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+        if (identityReady) Text("● STABLE DEVICE IDENTITY VERIFIED", color = Cyan, fontWeight = FontWeight.Bold, fontSize = 11.sp)
         if (progress > 0f) { LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth(), color = Cyan); Text("${(progress * 100).toInt()}% • ${formatSize(currentBytes)}", color = Muted, fontSize = 12.sp) }
         Text(status, color = Muted)
         if (bridge != null) OutlinedButton(onClick = { bridge?.cancel(); bridge?.close(); bridge = null; role = "choose"; pairingQr = null; pendingFiles = emptyList(); connected = false; identityReady = false; savedTransfers = emptyList(); progress = 0f; status = "Remote session closed." }, modifier = Modifier.fillMaxWidth()) { Text("End remote session") }
