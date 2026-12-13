@@ -109,13 +109,13 @@ class RemoteDurableCheckpointStoreTest {
     fun removesExpiredCheckpointAndEnforcesTransferCount() {
         val root = Files.createTempDirectory("xfergo-remote-expiry-").toFile()
         try {
-            val store = RemoteDurableCheckpointStore(root, maxTransfers = 1, retentionMillis = 1L)
+            val store = RemoteDurableCheckpointStore(root, maxTransfers = 1, retentionMillis = 60_000L)
             val first = manifest()
             store.create(first, receiver)
             assertThrows(IllegalStateException::class.java) {
                 store.create(manifest(), receiver)
             }
-            assertEquals(1, store.cleanupExpired(System.currentTimeMillis() + 10_000L))
+            assertEquals(1, store.cleanupExpired(System.currentTimeMillis() + 120_000L))
             assertNull(store.load(first, receiver))
             store.create(manifest(), receiver)
         } finally {
