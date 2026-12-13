@@ -15,7 +15,7 @@ internal object RemoteControlFrame {
     private const val HEADER_BYTES = 4 + 1 + 1 + 16 + 4
 
     enum class Type(val wireValue: Byte) {
-        MANIFEST(1), APPROVED(2), DECLINED(3), CANCELLED(4), COMPLETED(5), ERROR(6);
+        MANIFEST(1), APPROVED(2), DECLINED(3), CANCELLED(4), COMPLETED(5), ERROR(6), IDENTITY_HELLO(7), IDENTITY_PROOF(8);
 
         companion object {
             fun fromWire(value: Byte): Type =
@@ -72,6 +72,14 @@ internal object RemoteControlFrame {
             Type.ERROR -> require(message.payload.isNotEmpty() && message.payload.size <= 512) {
                 "Invalid remote error message"
             }
+            Type.IDENTITY_HELLO -> require(
+                message.transferId == "00000000-0000-0000-0000-000000000000" &&
+                    message.payload.size in 36..1200
+            ) { "Invalid remote identity hello frame" }
+            Type.IDENTITY_PROOF -> require(
+                message.transferId == "00000000-0000-0000-0000-000000000000" &&
+                    message.payload.size in 1..256
+            ) { "Invalid remote identity proof frame" }
             Type.APPROVED, Type.DECLINED, Type.CANCELLED, Type.COMPLETED ->
                 require(message.payload.isEmpty()) { "Unexpected payload for remote control decision" }
         }
