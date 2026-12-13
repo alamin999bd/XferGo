@@ -329,3 +329,15 @@ No keystore, private key or password is committed to the repository. Do not repl
 - Completed files are checked against manifest size and SHA-256 before being moved into Received; checkpoint metadata and partial storage are deleted only after finalization.
 - The existing transfer protocol still starts at offset zero and does not yet restore its in-memory digest/offset state. A saved nonzero checkpoint therefore cannot resume yet; do not expose or claim remote Resume until the approval-gated resume negotiation and hash reconstruction are implemented.
 - CI validation for this live-path integration is pending.
+
+
+## 2026-12-13 — Approval-gated remote resume protocol and sender restore
+
+- Added bounded RESUME_REQUEST and RESUME_RESPONSE control frames with strict offset-list length and range validation.
+- A sender that restores a saved session re-sends its manifest through a fresh QR pairing. It waits for explicit receiver approval before sending RESUME_REQUEST; it cannot send file chunks until the receiver returns verified committed offsets.
+- The receiver loads its identity-bound durable checkpoint only after the user approves, reconstructs SHA-256 digest state by re-hashing committed partial-file bytes, then returns the committed offsets.
+- The sender seeks each immutable staged file to the accepted offset and continues sequentially. Completed earlier files are skipped; the current partial file resumes at its committed byte offset.
+- Added saved sender transfer discovery and Resume UI. Resume actions require an open connection and completed stable identity verification; the receiving phone must approve again.
+- Transport interruption no longer triggers an automatic CANCEL that deletes sender staging. Explicit cancellation and receiver decline still clean the saved sender session.
+- Added tests for resume frame bounds, no resume before approval, no sender chunks before the offset response, resumed hash verification and receiver checkpoint store recreation.
+- CI validation for the latest resume protocol/UI changes is pending. Physical two-device reconnect/process-restart acceptance tests remain pending.
