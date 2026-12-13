@@ -69,7 +69,7 @@ internal object RemoteTransferManifest {
             require(file.name.none { it == '/' || it == '\\' || it.code < 32 || it.code == 127 }) {
                 "Remote filename contains an unsafe character"
             }
-            require(file.size > 0L) { "Invalid remote file size" }
+            require(file.size >= 0L) { "Invalid remote file size" }
             require(digestPattern.matches(file.sha256)) { "Invalid remote file SHA-256" }
         }
     }
