@@ -172,6 +172,8 @@ internal class RemoteTransferProtocolController(
                 val messageText = message.payload.toString(Charsets.UTF_8)
                 return fail("Remote peer: $messageText")
             }
+            RemoteControlFrame.Type.IDENTITY_HELLO, RemoteControlFrame.Type.IDENTITY_PROOF ->
+                return fail("Stable identity frame reached the transfer protocol unexpectedly")
         }
         return true
     }
