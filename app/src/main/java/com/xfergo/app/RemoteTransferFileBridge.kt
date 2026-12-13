@@ -216,7 +216,11 @@ internal class RemoteTransferFileBridge(
 
     fun cancelSavedTransfer(transferId: String): Boolean {
         checkOpen()
-        if (persistedSenderTransferId == transferId) return cancel()
+        if (persistedSenderTransferId == transferId) {
+            protocol?.cancel()
+            cleanupStaged()
+            return true
+        }
         return senderResumeStore.delete(transferId, deleteStagedSources = true)
     }
 
@@ -382,7 +386,7 @@ internal class RemoteTransferFileBridge(
                     }
                     val buffer = ByteArray(RemoteDataFrame.MAX_CHUNK_BYTES)
                     while (offset < staged.size) {
-                        checkOpen()
+                        checkSenderTransferActive()
                         val wanted = minOf(buffer.size.toLong(), staged.size - offset).toInt()
                         var count = 0
                         while (count < wanted) {
@@ -396,7 +400,7 @@ internal class RemoteTransferFileBridge(
                         var accepted = false
                         var attempts = 0
                         while (!accepted && attempts < MAX_SEND_RETRIES) {
-                            checkOpen()
+                            checkSenderTransferActive()
                             accepted = protocol?.sendChunk(chunk) == true
                             if (!accepted) {
                                 attempts++
@@ -414,6 +418,17 @@ internal class RemoteTransferFileBridge(
             // A transport failure must preserve the staged session for a fresh QR pairing and explicit approval.
             reportError(error.message ?: "Remote file sending failed")
         }
+    }
+
+    private fun checkSenderTransferActive() {
+        checkOpen()
+        val current = protocol?.currentState()
+        check(current !in setOf(
+            RemoteTransferProtocolController.State.CANCELLED,
+            RemoteTransferProtocolController.State.DECLINED,
+            RemoteTransferProtocolController.State.COMPLETED,
+            RemoteTransferProtocolController.State.FAILED
+        )) { "Remote sender transfer is no longer active" }
     }
 
     private fun finalizeReceivedFiles() {
