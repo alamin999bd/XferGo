@@ -38,7 +38,7 @@ internal class RemoteSessionCoordinator(
     @Volatile private var peer: RemoteWebRtcPeer? = null
     @Volatile private var signalingReady = false
 
-    fun startHost(): RemoteSessionSecurity.Credentials {
+    fun startHost() {
         checkOpen()
         check(role == null) { "Remote session has already started" }
         val session = RemoteSessionSecurity.createCredentials()
@@ -46,7 +46,6 @@ internal class RemoteSessionCoordinator(
         role = Role.HOST
         peer = createPeer()
         peer!!.createOffer()
-        return session
     }
 
     fun joinAsGuest(session: RemoteSessionSecurity.Credentials) {
@@ -87,7 +86,10 @@ internal class RemoteSessionCoordinator(
                         session,
                         sdp,
                         onComplete = {
-                            if (closed.get()) return@createSession
+                            if (closed.get()) {
+                                signaling.deleteSession(session, {}, {})
+                                return@createSession
+                            }
                             signalingReady = true
                             callbacks.onHostSessionReady(session)
                             observeAnswer()
@@ -109,7 +111,6 @@ internal class RemoteSessionCoordinator(
                         onComplete = {
                             if (closed.get()) return@publishAnswer
                             signalingReady = true
-                            observeRemoteCandidates(FirebaseRemoteSignaling.PeerRole.HOST)
                             flushLocalCandidates()
                         },
                         onError = ::reportError
