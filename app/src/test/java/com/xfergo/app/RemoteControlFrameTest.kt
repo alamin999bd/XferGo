@@ -55,4 +55,21 @@ class RemoteControlFrameTest {
             )
         }
     }
+    @Test
+    fun roundTripsBoundedResumeOffsets() {
+        val offsets = listOf(1024L, 0L, 0L)
+        val payload = RemoteControlFrame.encodeResumeOffsets(offsets)
+        val frame = RemoteControlFrame.Message(
+            RemoteControlFrame.Type.RESUME_RESPONSE, transferId, payload
+        )
+        val decoded = RemoteControlFrame.decode(RemoteControlFrame.encode(frame))
+        assertEquals(offsets, RemoteControlFrame.decodeResumeOffsets(decoded.payload))
+        assertThrows(IllegalArgumentException::class.java) {
+            RemoteControlFrame.encodeResumeOffsets(listOf(-1L))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            RemoteControlFrame.decodeResumeOffsets(byteArrayOf(0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 1))
+        }
+    }
+
 }
