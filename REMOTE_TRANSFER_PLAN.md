@@ -30,7 +30,7 @@ Sources:
 
 ## Security requirements before enabling remote sessions
 
-- Use cryptographically random, high-entropy pairing IDs and one-time secrets.
+- Use cryptographically random, high-entropy pairing IDs and one-time secrets; Firebase records are nested under both the session ID and secret so the secret is required by the database path, not merely checked in client code.
 - Expire pending sessions quickly and delete signaling data after completion/expiry.
 - Validate message type, size, session membership and state transitions.
 - Never accept file data through the signaling database.
@@ -46,10 +46,10 @@ Sources:
 - [ ] Firebase Anonymous Authentication enabled.
 - [ ] Restrictive Realtime Database rules configured in the user's Firebase project and reviewed. A restrictive starter template is committed at `firebase/database.rules.json`.
 - [ ] Firebase Android configuration file added privately to the Android project/CI; do not commit private credentials.
-- [x] Added cryptographically secure 256-bit URL-safe session IDs/secrets with a three-minute expiry validator and bounded SDP/ICE input validation; covered by JVM tests.
+- [x] Added cryptographically secure 256-bit URL-safe session IDs/secrets with a three-minute expiry validator and bounded SDP/ICE input validation; the secret is also required in the Firebase record path. Covered by JVM tests.
 - [x] Added a bounded binary WebRTC file-chunk frame codec (48 KiB maximum payload) with transfer UUID, file index and offset validation; covered by JVM tests.
 - [x] Added WebRTC PeerConnection/DataChannel lifecycle and Firebase signaling exchange. Live configured-project and cross-network connectivity testing remains pending.
-- [x] Added Firebase Realtime Database signaling repository for anonymous authentication, offer/answer exchange, role-separated ICE candidate exchange, expiry checks and explicit session deletion. Integration with a live configured Firebase project remains pending.
+- [x] Added Firebase Realtime Database signaling repository for anonymous authentication, offer/answer exchange, role-separated ICE candidate exchange, expiry checks and explicit session deletion. The rules template scopes each record under session ID plus pairing secret. Integration with a live configured Firebase project remains pending.
 - [x] Added receiver approval gate, bounded manifest/control frames, sequential chunk validation and SHA-256 verification; JVM tests cover approval, chunk ordering, completion and digest mismatch.
 - [x] Added Android file bridge: selected content streams are staged in app-private cache, sent in bounded DataChannel chunks after approval, written to the XferGo Received folder, and finalized only after size and SHA-256 checks.
 - [x] Added Internet Transfer sender/receiver UI with temporary QR pairing, explicit incoming-file approval and progress display. Remote UI remains unavailable until the owner's Firebase configuration is installed.
