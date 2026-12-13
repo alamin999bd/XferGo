@@ -318,6 +318,11 @@ internal class RemoteTransferFileBridge(
                                         if (count > 0) {
                                             digest.update(buffer, 0, count)
                                             remaining -= count
+                                        } else {
+                                            val single = input.read()
+                                            if (single < 0) error("Saved receiver checkpoint is shorter than its committed offset")
+                                            digest.update(single.toByte())
+                                            remaining--
                                         }
                                     }
                                 }
